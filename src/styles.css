@@ -553,6 +553,14 @@ html, body {
   color: var(--ink);
   cursor: pointer;
 }
+.pedal-btn.handbrake {
+  width: 58px;
+  height: 54px;
+  font-size: 12px;
+  background: rgba(65, 50, 22, 0.8);
+  border-color: rgba(235, 176, 56, 0.4);
+  color: #f6d586;
+}
 .pedal-btn.brake {
   width: 66px;
   height: 60px;

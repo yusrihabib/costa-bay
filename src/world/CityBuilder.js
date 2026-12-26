@@ -1,38 +1,42 @@
 import * as THREE from 'three';
+import {
+  ROAD_COORDS as TH_ROAD_COORDS,
+  ROAD_WIDTH as TH_ROAD_WIDTH,
+  WORLD_LIMIT as TH_WORLD_LIMIT,
+  getGroundHeight,
+} from './TerrainHeight.js';
 
-export const ROAD_COORDS = [-84, -28, 28, 84];
-export const ROAD_WIDTH = 13;
+export const ROAD_COORDS = TH_ROAD_COORDS;
+export const ROAD_WIDTH = TH_ROAD_WIDTH;
 export const SIDEWALK_WIDTH = 3.5;
-export const WORLD_LIMIT = 104;
+export const WORLD_LIMIT = TH_WORLD_LIMIT;
 
 function createAsphaltTexture(horizontal = false) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
-  // Deep sunlit coastal slate-asphalt
   ctx.fillStyle = '#333942';
   ctx.fillRect(0, 0, 512, 512);
-  // Subtle aggregate grain
   for (let i = 0; i < 3600; i++) {
     const v = 46 + Math.floor(Math.random() * 22);
     ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
     ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
+  // Indonesian road markings: crisp WHITE dashed centerline + white solid edge lines
+  ctx.fillStyle = 'rgba(248,250,252,0.88)';
   if (!horizontal) {
-    // Vertical avenue (runs along Z): double-yellow center line runs vertically
-    ctx.fillStyle = '#f4bc38';
-    ctx.fillRect(247, 0, 6, 512);
-    ctx.fillRect(259, 0, 6, 512);
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let y = 16; y < 512; y += 96) {
+      ctx.fillRect(252, y, 8, 52);
+    }
+    ctx.fillStyle = 'rgba(245,247,250,0.72)';
     ctx.fillRect(14, 0, 6, 512);
     ctx.fillRect(492, 0, 6, 512);
   } else {
-    // Horizontal avenue (runs along X): double-yellow center line runs horizontally
-    ctx.fillStyle = '#f4bc38';
-    ctx.fillRect(0, 247, 512, 6);
-    ctx.fillRect(0, 259, 512, 6);
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let x = 16; x < 512; x += 96) {
+      ctx.fillRect(x, 252, 52, 8);
+    }
+    ctx.fillStyle = 'rgba(245,247,250,0.72)';
     ctx.fillRect(0, 14, 512, 6);
     ctx.fillRect(0, 492, 512, 6);
   }
@@ -99,6 +103,8 @@ export class CityBuilder {
     this.scene.add(this.root);
 
     this.colliders = []; // { minX, maxX, minZ, maxZ }
+    this.poleColliders = []; // { x, z, r }
+    this.speedBumps = []; // { x, z, hw, hd, alongX }
     this.mapBuildings = []; // for radar
     this.doors = []; // { id, name, subtitle, x, z, returnX, returnZ, returnYaw, mesh }
     this.beaconMeshes = [];
@@ -128,32 +134,43 @@ export class CityBuilder {
     return {
       root: this.root,
       colliders: this.colliders,
+      poleColliders: this.poleColliders,
+      speedBumps: this.speedBumps,
       mapBuildings: this.mapBuildings,
       doors: this.doors,
     };
   }
 
   buildTerrainAndBeach() {
-    const baseGeo = new THREE.PlaneGeometry(240, 214);
+    const baseGeo = new THREE.PlaneGeometry(280, 214);
     baseGeo.rotateX(-Math.PI / 2);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x6ea85c, roughness: 0.92 });
     const base = new THREE.Mesh(baseGeo, baseMat);
-    base.position.set(0, -0.04, -5);
+    base.position.set(0, -0.04, -10);
     base.receiveShadow = true;
     this.root.add(base);
 
-    const beachGeo = new THREE.PlaneGeometry(360, 34);
+    // Sloped southern sand beach descending cleanly into ocean around z=110
+    const beachGeo = new THREE.PlaneGeometry(370, 24, 1, 12);
     beachGeo.rotateX(-Math.PI / 2);
+    const pos = beachGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i);
+      const wz = pos.getZ(i) + 108.6;
+      pos.setY(i, getGroundHeight(lx, Math.max(96.7, wz)));
+    }
+    beachGeo.computeVertexNormals();
     const beachMat = new THREE.MeshStandardMaterial({ color: 0xf4d8a1, roughness: 0.88 });
     const beach = new THREE.Mesh(beachGeo, beachMat);
-    beach.position.set(0, -0.02, 110);
+    beach.position.set(0, 0, 108.6);
     beach.receiveShadow = true;
     this.root.add(beach);
 
-    const walkGeo = new THREE.BoxGeometry(208, 0.22, 5.5);
+    // Boardwalk top at exact y = 0.19
+    const walkGeo = new THREE.BoxGeometry(208, 0.24, 5.6);
     const walkMat = new THREE.MeshStandardMaterial({ color: 0xdfb07a, roughness: 0.82 });
     const walk = new THREE.Mesh(walkGeo, walkMat);
-    walk.position.set(0, 0.08, 93.8);
+    walk.position.set(0, 0.07, 93.8);
     walk.receiveShadow = true;
     this.root.add(walk);
   }
@@ -539,11 +556,13 @@ export class CityBuilder {
     for (const rx of ROAD_COORDS) {
       for (const z of [-66, -46, -10, 10, 46, 66]) {
         lights.push({ x: rx + 7.4, y: 0.18, z, rotY: -Math.PI / 2, scale: 1.0 });
+        this.poleColliders.push({ x: rx + 7.4, z, r: 0.36 });
       }
     }
     for (const rz of ROAD_COORDS) {
       for (const x of [-66, -46, -10, 10, 46, 66]) {
         lights.push({ x, y: 0.18, z: rz + 7.4, rotY: 0, scale: 1.0 });
+        this.poleColliders.push({ x, z: rz + 7.4, r: 0.36 });
       }
     }
 
@@ -551,7 +570,9 @@ export class CityBuilder {
     for (const ix of [-28, 28]) {
       for (const iz of [-28, 28]) {
         traffic.push({ x: ix + 7.2, y: 0.18, z: iz + 7.2, rotY: -Math.PI / 2, scale: 1.0 });
+        this.poleColliders.push({ x: ix + 7.2, z: iz + 7.2, r: 0.42 });
         traffic.push({ x: ix - 7.2, y: 0.18, z: iz - 7.2, rotY: Math.PI / 2, scale: 1.0 });
+        this.poleColliders.push({ x: ix - 7.2, z: iz - 7.2, r: 0.42 });
       }
     }
 

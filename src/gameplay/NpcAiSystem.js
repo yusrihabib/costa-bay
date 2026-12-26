@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CharacterRig } from '../engine/CharacterRig.js';
+import { getGroundHeight } from '../world/TerrainHeight.js';
 
 const NAMED_NPCS = [
   {
@@ -243,6 +244,7 @@ export class NpcAiSystem {
         continue;
       }
 
+      const prevX = n.x, prevZ = n.z;
       const [tx, tz] = n.loop[n.wpIdx];
       const dx = tx - n.x, dz = tz - n.z;
       const dist = Math.hypot(dx, dz);
@@ -262,7 +264,8 @@ export class NpcAiSystem {
       }
 
       // Gently push NPCs clear of any vehicle so they never clip onto cars
-      for (const v of vehicleList) {
+      for (let vi = 0; vi < vehicleList.length; vi++) {
+        const v = vehicleList[vi];
         const vx = n.x - v.x, vz = n.z - v.z;
         const vd = Math.hypot(vx, vz);
         if (vd > 0.01 && vd < 2.8) {
@@ -272,9 +275,10 @@ export class NpcAiSystem {
         }
       }
 
-      n.group.position.set(n.x, 0.18, n.z);
+      const movedDist = Math.hypot(n.x - prevX, n.z - prevZ);
+      n.group.position.set(n.x, getGroundHeight(n.x, n.z), n.z);
       n.group.rotation.y = n.yaw;
-      n.rig.update(dt, { speed: n.speed, maxSpeed: 4.5 });
+      n.rig.update(dt, { speed: n.speed, maxSpeed: 4.5, movedDist });
     }
   }
 }

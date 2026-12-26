@@ -82,12 +82,17 @@ export class CharacterRig {
     }
   }
 
-  update(dt, { speed = 0, maxSpeed = 8.5, airborne = false, talking = false } = {}) {
+  update(dt, { speed = 0, maxSpeed = 7.5, movedDist = null, airborne = false, talking = false } = {}) {
     const normSpeed = Math.min(1, speed / Math.max(0.1, maxSpeed));
     this.blendSpeed += (normSpeed - this.blendSpeed) * Math.min(1, dt * 12);
 
-    const freq = 2.8 + this.blendSpeed * 8.2;
-    this.phase += dt * freq;
+    if (movedDist !== null && speed > 0.25 && !airborne) {
+      // Tie limb phase tightly to actual meters walked (~1.45m per full cycle)
+      this.phase += movedDist * 4.35;
+    } else {
+      const freq = 2.4 + this.blendSpeed * 4.5;
+      this.phase += dt * freq;
+    }
 
     const s = Math.sin(this.phase);
     const c = Math.cos(this.phase);

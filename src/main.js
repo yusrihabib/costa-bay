@@ -3,12 +3,19 @@ import { AssetManager } from './engine/AssetManager.js';
 import { CharacterRig } from './engine/CharacterRig.js';
 import { SkyAndLighting } from './engine/SkyAndLighting.js';
 import { SoundEngine } from './engine/SoundEngine.js';
+import { VehicleEffects } from './engine/VehicleEffects.js';
 import { CityBuilder, WORLD_LIMIT } from './world/CityBuilder.js';
+import { getGroundHeight } from './world/TerrainHeight.js';
 import { InteriorManager } from './world/InteriorManager.js';
 import { VehicleSystem } from './gameplay/VehicleSystem.js';
 import { NpcAiSystem } from './gameplay/NpcAiSystem.js';
 import { MissionSystem } from './gameplay/MissionSystem.js';
 import { HudController } from './ui/HudController.js';
+
+// Pre-allocated scratch vectors (zero allocations inside RAF loop)
+const _camFocus = new THREE.Vector3();
+const _camDesired = new THREE.Vector3();
+const _noControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 async function boot() {
   const canvas = document.getElementById('game-canvas');
@@ -16,92 +23,121 @@ async function boot() {
   const loadText = document.getElementById('load-text');
   const loadScreen = document.getElementById('loading-screen');
 
-  // Renderer with mobile-safe HDR ACES Filmic look
+  const isMobile = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+    || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isMobile,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 520);
+  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 1600);
 
   // Core systems
   const assets = new AssetManager();
   const sound = new SoundEngine();
   const sky = new SkyAndLighting(scene, renderer);
 
-  // Load core CC0 3D models with live progress bar
   await assets.loadCore((p, key) => {
     loadFill.style.width = `${Math.round(p * 100)}%`;
     loadText.textContent = `Memuat aset ${key.replace('_', ' ')} (${Math.round(p * 100)}%)`;
   });
 
-  // Build Costa Bay world
   const city = new CityBuilder(scene, assets);
   const world = city.build();
+  const effects = new VehicleEffects(scene);
   const interiors = new InteriorManager(scene, assets);
-  const vehicles = new VehicleSystem(scene, assets, world.colliders);
+  const vehicles = new VehicleSystem(scene, assets, world.colliders, effects, world.speedBumps);
   vehicles.spawnAll();
   const npcs = new NpcAiSystem(scene, assets);
   npcs.spawnAll();
   const missions = new MissionSystem(scene, sound);
 
-  // Player character (Quaternius rigged Casual)
   const playerRaw = assets.cloneSkinned('char_player');
   const playerMesh = assets.fitModel(playerRaw, { targetHeight: 1.8 });
   const playerRig = new CharacterRig(playerRaw);
   scene.add(playerMesh);
 
-  // Player & Game state
+  const startX = -58, startZ = 73.5;
   const state = {
-    x: -58,
-    y: 0.18,
-    z: 73.5,
+    x: startX,
+    y: getGroundHeight(startX, startZ, world.speedBumps),
+    z: startZ,
     vy: 0,
     yaw: 0.3,
     speed: 0,
     airborne: false,
-    cash: 500,
+    cash: 250000,
     hp: 100,
     stamina: 100,
     speedBoost: 0,
     district: 'SUNSET VILLAS',
     qualityMode: 'auto',
-    activeQuality: 'ultra',
+    activeQuality: isMobile ? 'balanced' : 'ultra',
+    isTransitioning: false,
   };
+  sky.setQuality(state.activeQuality);
 
-  // Camera spring orbit state
   const camState = {
     yaw: Math.PI + 0.3,
     pitch: 0.26,
-    dist: 6.4,
+    dist: 6.2,
     pos: new THREE.Vector3(state.x, 4, state.z + 7),
     lookAt: new THREE.Vector3(state.x, 1.5, state.z),
     manualTimer: 0,
   };
 
+  function snapCameraImmediate() {
+    const lookY = state.y + 1.45;
+    camState.lookAt.set(state.x, lookY, state.z);
+    let cx = state.x + Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist;
+    let cy = lookY + Math.sin(camState.pitch) * camState.dist;
+    let cz = state.z + Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist;
+    if (interiors.isInside) {
+      const b = interiors.activeRoom.bounds;
+      cx = Math.max(b.minX + 0.35, Math.min(b.maxX - 0.35, cx));
+      cz = Math.max(b.minZ + 0.35, Math.min(b.maxZ - 0.35, cz));
+      cy = Math.min(3.8, Math.max(1.2, cy));
+    }
+    camState.pos.set(cx, cy, cz);
+    camera.position.copy(camState.pos);
+    camera.lookAt(camState.lookAt);
+  }
+
   let currentContextAction = null;
 
-  // Wire HUD & Interactions
+  vehicles.onImpact = (v, impact) => {
+    if (v === vehicles.playerVehicle && impact > 9.5) {
+      const dmg = Math.min(22, Math.round((impact - 8) * 1.1));
+      state.hp = Math.max(0, state.hp - dmg);
+      sound.playTone(95, 0.16, 0.08, 'sawtooth');
+    }
+  };
+
   const hud = new HudController({
     onFirstGesture: () => sound.unlock(),
     onHorn: () => sound.playHorn(),
     onLights: () => vehicles.toggleHeadlights(),
+    onPauseChange: (isPaused) => {
+      if (isPaused) sound.updateEngine(false, 0);
+    },
     onToggleMute: () => {
       sound.setMuted(!sound.muted);
       return sound.muted;
     },
     onQuality: (mode) => {
       state.qualityMode = mode;
-      const target = mode === 'auto' ? 'ultra' : mode;
+      const target = mode === 'auto' ? (isMobile ? 'balanced' : 'ultra') : mode;
       state.activeQuality = target;
       sky.setQuality(target);
       hud.showToast('KUALITAS VISUAL', `Mode ${mode.toUpperCase()} diterapkan`);
     },
     onQuickMission: () => {
+      if (state.isTransitioning) return;
       if (!missions.active) missions.startNextSuggested();
     },
     onDialogueReply: (txt) => {
@@ -130,19 +166,21 @@ async function boot() {
   };
 
   async function handleContextAction() {
+    if (state.isTransitioning) return;
+
     if (hud.dialogueOpen) {
       hud.closeDialogue();
       return;
     }
 
-    // Driving -> Exit Car
     if (vehicles.playerVehicle) {
       const out = vehicles.exitVehicle();
       if (out) {
         state.x = out.x;
         state.z = out.z;
-        state.y = 0.18;
+        state.y = getGroundHeight(state.x, state.z, world.speedBumps);
         state.yaw = out.yaw;
+        state.vy = 0;
         playerMesh.visible = true;
         hud.setDrivingMode(false);
         sound.playDoor();
@@ -158,43 +196,62 @@ async function boot() {
       playerMesh.visible = false;
       hud.setDrivingMode(true, act.target.name);
       sound.playDoor();
-      hud.showToast(act.target.name.toUpperCase(), 'Gunakan GAS, REM, dan tombol setir kiri-kanan');
+      hud.showToast(act.target.name.toUpperCase(), 'Gunakan GAS, REM, TARIK (rem tangan), dan setir');
       return;
     }
 
     if (act.kind === 'door') {
+      state.isTransitioning = true;
       sound.playDoor();
-      if (act.isExit) {
-        await hud.playFade(async () => {
-          const ret = interiors.exit();
-          world.root.visible = true;
-          vehicles.root.visible = true;
-          npcs.root.visible = true;
-          sky.setIndoorMode(false);
-          missions.setOutdoorVisible(true);
-          if (ret) {
-            state.x = ret.returnX;
-            state.z = ret.returnZ;
-            state.y = 0.18;
-            state.yaw = ret.returnYaw;
-          }
-        });
-      } else {
-        await hud.playFade(async () => {
-          await interiors.enter(act.target, (room) => {
-            world.root.visible = false;
-            vehicles.root.visible = false;
-            npcs.root.visible = false;
-            sky.setIndoorMode(true);
-            missions.setOutdoorVisible(false);
-            state.x = room.spawn.x;
-            state.z = room.spawn.z;
-            state.y = 0;
-            state.yaw = room.spawn.yaw;
-            camState.yaw = room.spawn.yaw + Math.PI;
-            hud.showToast(act.target.name, act.target.subtitle);
+      try {
+        if (act.isExit) {
+          await hud.playFade(async () => {
+            const ret = interiors.exit();
+            world.root.visible = true;
+            vehicles.root.visible = true;
+            npcs.root.visible = true;
+            effects.setVisible(true);
+            sky.setIndoorMode(false);
+            missions.setOutdoorVisible(true);
+            if (ret) {
+              state.x = ret.returnX;
+              state.z = ret.returnZ;
+              state.y = getGroundHeight(state.x, state.z, world.speedBumps);
+              state.yaw = ret.returnYaw;
+              camState.yaw = ret.returnYaw + Math.PI;
+            }
+            snapCameraImmediate();
           });
-        });
+        } else {
+          await hud.playFade(async () => {
+            await interiors.enter(act.target, (room) => {
+              world.root.visible = false;
+              vehicles.root.visible = false;
+              npcs.root.visible = false;
+              effects.setVisible(false);
+              sky.setIndoorMode(true);
+              missions.setOutdoorVisible(false);
+              state.x = room.spawn.x;
+              state.z = room.spawn.z;
+              state.y = 0;
+              state.yaw = room.spawn.yaw;
+              camState.yaw = room.spawn.yaw + Math.PI;
+              camState.dist = 4.2;
+              snapCameraImmediate();
+              hud.showToast(act.target.name, act.target.subtitle);
+            });
+          });
+        }
+      } catch (err) {
+        console.error('Interior transition failed:', err);
+        world.root.visible = true;
+        vehicles.root.visible = true;
+        npcs.root.visible = true;
+        effects.setVisible(true);
+        sky.setIndoorMode(false);
+        hud.showToast('GAGAL MEMUAT INTERIOR', 'Silakan coba masuk lagi.');
+      } finally {
+        state.isTransitioning = false;
       }
       return;
     }
@@ -216,16 +273,16 @@ async function boot() {
         state.hp = 100;
         state.stamina = 100;
         sound.playCash();
-        hud.showToast('STAMINA PENUH', 'Energi & kesehatan dipulihkan di Safehouse.');
+        hud.showToast('STAMINA PENUH', 'Energi & kesehatan dipulihkan.');
       } else if (act.target.action === 'coffee') {
-        if (state.cash >= 25) {
-          state.cash -= 25;
+        if (state.cash >= 5000) {
+          state.cash -= 5000;
           state.speedBoost = 60;
           state.stamina = 100;
           sound.playCash();
-          hud.showToast('ESPRESSO PALMA · -$25', 'Kecepatan lari meningkat selama 60 detik!');
+          hud.showToast('KOPI PANAS · -Rp5.000', 'Kecepatan lari meningkat selama 60 detik!');
         } else {
-          hud.showToast('SALDO KURANG', 'Butuh $25 untuk membeli Espresso.');
+          hud.showToast('UANG KURANG', 'Butuh Rp5.000 untuk membeli Kopi.');
         }
       } else if (act.target.action === 'mission_vip') {
         missions.startMission('vip_delivery');
@@ -233,19 +290,9 @@ async function boot() {
     }
   }
 
-  function resolveFootCollisions(nx, nz) {
-    if (interiors.isInside) {
-      const b = interiors.activeRoom.bounds;
-      return {
-        x: Math.max(b.minX, Math.min(b.maxX, nx)),
-        z: Math.max(b.minZ, Math.min(b.maxZ, nz)),
-      };
-    }
-
-    const r = 0.55;
-    let x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, nx));
-    let z = Math.max(-WORLD_LIMIT, Math.min(106.5, nz)); // Allow walking onto the golden sand beach!
-    for (const c of world.colliders) {
+  function resolveAABB(x, z, r, colliders) {
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) {
         const dxMin = Math.abs((x + r) - c.minX);
         const dxMax = Math.abs(c.maxX - (x - r));
@@ -261,8 +308,59 @@ async function boot() {
     return { x, z };
   }
 
+  function resolveFootCollisions(nx, nz) {
+    const r = 0.45;
+    if (interiors.isInside) {
+      const b = interiors.activeRoom.bounds;
+      let x = Math.max(b.minX, Math.min(b.maxX, nx));
+      let z = Math.max(b.minZ, Math.min(b.maxZ, nz));
+      if (interiors.activeRoom.colliders) {
+        const res = resolveAABB(x, z, r, interiors.activeRoom.colliders);
+        x = res.x;
+        z = res.z;
+      }
+      return { x, z };
+    }
+
+    let x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, nx));
+    let z = Math.max(-WORLD_LIMIT, Math.min(109.5, nz));
+
+    // Buildings
+    const bRes = resolveAABB(x, z, r, world.colliders);
+    x = bRes.x;
+    z = bRes.z;
+
+    // Street / utility poles
+    if (world.poleColliders) {
+      for (let i = 0; i < world.poleColliders.length; i++) {
+        const p = world.poleColliders[i];
+        const dx = x - p.x, dz = z - p.z;
+        const minD = r + p.r;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.001 && d < minD) {
+          x += (dx / d) * (minD - d);
+          z += (dz / d) * (minD - d);
+        }
+      }
+    }
+
+    // Parked / moving vehicles
+    for (let i = 0; i < vehicles.vehicles.length; i++) {
+      const v = vehicles.vehicles[i];
+      const dx = x - v.x, dz = z - v.z;
+      const minD = r + v.radius * 0.78;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < minD) {
+        x += (dx / d) * (minD - d);
+        z += (dz / d) * (minD - d);
+      }
+    }
+
+    return { x, z };
+  }
+
   function detectContextAction() {
-    if (vehicles.playerVehicle) return null;
+    if (vehicles.playerVehicle || state.isTransitioning) return null;
 
     if (interiors.isInside) {
       const room = interiors.activeRoom;
@@ -281,7 +379,6 @@ async function boot() {
       return null;
     }
 
-    // Outdoor priority: Door -> Nearby Car -> Nearby NPC
     for (const d of world.doors) {
       if (Math.hypot(state.x - d.x, state.z - d.z) < 2.8) {
         return { kind: 'door', isExit: false, target: d, shortLabel: 'MASUK' };
@@ -298,32 +395,74 @@ async function boot() {
     return null;
   }
 
-  // Resize handler
+  /**
+   * Step-march camera line-of-sight against building AABBs to prevent clipping inside walls.
+   */
+  function clipCameraToWorld(origin, target) {
+    if (interiors.isInside) {
+      const b = interiors.activeRoom.bounds;
+      target.x = Math.max(b.minX + 0.35, Math.min(b.maxX - 0.35, target.x));
+      target.z = Math.max(b.minZ + 0.35, Math.min(b.maxZ - 0.35, target.z));
+      target.y = Math.min(3.85, Math.max(0.95, target.y));
+      return;
+    }
+    const steps = 8;
+    const dx = target.x - origin.x;
+    const dy = target.y - origin.y;
+    const dz = target.z - origin.z;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const sx = origin.x + dx * t;
+      const sz = origin.z + dz * t;
+      for (let i = 0; i < world.colliders.length; i++) {
+        const c = world.colliders[i];
+        if (sx > c.minX - 0.25 && sx < c.maxX + 0.25 && sz > c.minZ - 0.25 && sz < c.maxZ + 0.25) {
+          const safeT = Math.max(0.28, (s - 1) / steps);
+          target.x = origin.x + dx * safeT;
+          target.y = origin.y + dy * safeT;
+          target.z = origin.z + dz * safeT;
+          return;
+        }
+      }
+    }
+  }
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // Hide loading screen & start first welcoming coastal mission
+  // Expose lightweight performance inspection hook
+  window.__COSTA_STATS = () => ({
+    drawCalls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries,
+    quality: state.activeQuality,
+    player: { x: +state.x.toFixed(2), y: +state.y.toFixed(2), z: +state.z.toFixed(2) },
+    isInside: interiors.isInside,
+    isDriving: Boolean(vehicles.playerVehicle),
+  });
+
   loadScreen.classList.add('done');
   setTimeout(() => loadScreen.remove(), 500);
   hud.showToast('SELAMAT DATANG DI COSTA BAY', 'Dekati Palma GT untuk menyetir atau ketuk MISI');
 
-  // FPS & Adaptive Mobile Quality Guard
   let fpsFrames = 0, fpsAccum = 0, currentFps = 60, lowFpsStreak = 0;
   let lastTime = performance.now();
   let elapsed = 0;
 
   function loop(now) {
     requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
-    if (hud.paused) return;
+    if (hud.paused) {
+      sound.updateEngine(false, 0);
+      return;
+    }
     elapsed += dt;
 
-    // Adaptive FPS tracker
     fpsFrames++;
     fpsAccum += dt;
     if (fpsAccum >= 1.0) {
@@ -331,7 +470,7 @@ async function boot() {
       fpsFrames = 0;
       fpsAccum = 0;
       if (state.qualityMode === 'auto') {
-        if (currentFps < 34) {
+        if (currentFps < 30) {
           lowFpsStreak++;
           if (lowFpsStreak >= 2 && state.activeQuality === 'ultra') {
             state.activeQuality = 'balanced';
@@ -347,7 +486,7 @@ async function boot() {
     }
 
     const input = hud.pollInputs();
-    if (Math.abs(input.dYaw) > 0.0001 || Math.abs(input.dPitch) > 0.0001) {
+    if (!hud.dialogueOpen && (Math.abs(input.dYaw) > 0.0001 || Math.abs(input.dPitch) > 0.0001)) {
       camState.yaw += input.dYaw;
       camState.pitch = Math.max(0.06, Math.min(1.05, camState.pitch + input.dPitch));
       camState.manualTimer = 1.8;
@@ -358,76 +497,89 @@ async function boot() {
     if (state.speedBoost > 0) state.speedBoost = Math.max(0, state.speedBoost - dt);
 
     const isDriving = Boolean(vehicles.playerVehicle);
-    const groundY = interiors.isInside ? 0 : 0.18;
+    const groundY = interiors.isInside ? 0 : getGroundHeight(state.x, state.z, world.speedBumps);
 
-    if (!hud.dialogueOpen) {
-      if (isDriving) {
-        vehicles.update(dt, input, null, sound);
-        const pv = vehicles.playerVehicle;
-        state.x = pv.x;
-        state.z = pv.z;
-        state.yaw = pv.yaw;
-        state.speed = Math.abs(pv.speed);
-      } else {
-        // On-foot movement relative to camera yaw
-        const fwdX = -Math.sin(camState.yaw);
-        const fwdZ = -Math.cos(camState.yaw);
-        const rightX = Math.cos(camState.yaw);
-        const rightZ = -Math.sin(camState.yaw);
+    if (hud.dialogueOpen) {
+      // Traffic & pedestrians keep living while chatting!
+      if (!interiors.isInside) {
+        vehicles.update(dt, _noControls, state, sound);
+      }
+      sound.updateEngine(false, 0);
+    } else if (isDriving) {
+      vehicles.update(dt, input, null, sound);
+      const pv = vehicles.playerVehicle;
+      state.x = pv.x;
+      state.y = pv.y;
+      state.z = pv.z;
+      state.yaw = pv.yaw;
+      state.speed = Math.abs(pv.speed);
+    } else {
+      // On-foot movement: Walk 2.2, Jog 4.5, Sprint 7.5 m/s
+      const fwdX = -Math.sin(camState.yaw);
+      const fwdZ = -Math.cos(camState.yaw);
+      const rightX = Math.cos(camState.yaw);
+      const rightZ = -Math.sin(camState.yaw);
 
-        const wx = rightX * input.moveX + fwdX * (-input.moveY);
-        const wz = rightZ * input.moveX + fwdZ * (-input.moveY);
-        const mag = Math.min(1, Math.hypot(wx, wz));
+      const wx = rightX * input.moveX + fwdX * (-input.moveY);
+      const wz = rightZ * input.moveX + fwdZ * (-input.moveY);
+      const mag = Math.min(1, Math.hypot(wx, wz));
 
-        const canSprint = input.sprint && state.stamina > 4 && mag > 0.2;
-        const boostMul = state.speedBoost > 0 ? 1.28 : 1.0;
-        const maxSpd = (canSprint ? 9.4 : 5.2) * boostMul;
+      const canSprint = input.sprint && state.stamina > 4 && mag > 0.35;
+      const boostMul = state.speedBoost > 0 ? 1.25 : 1.0;
+      const baseMax = canSprint ? 7.5 : (mag < 0.5 ? 2.2 : 4.5);
+      const maxSpd = baseMax * boostMul;
 
-        if (canSprint) state.stamina = Math.max(0, state.stamina - dt * 18);
-        else state.stamina = Math.min(100, state.stamina + dt * 14);
+      if (canSprint) state.stamina = Math.max(0, state.stamina - dt * 18);
+      else state.stamina = Math.min(100, state.stamina + dt * 14);
 
-        const targetSpeed = mag * maxSpd;
-        state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 11);
+      const targetSpeed = mag * maxSpd;
+      state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 12);
 
-        if (mag > 0.08) {
-          const targetYaw = Math.atan2(wx, wz);
-          let diff = targetYaw - state.yaw;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          state.yaw += diff * Math.min(1, dt * 12);
+      const prevX = state.x, prevZ = state.z;
+      if (mag > 0.06) {
+        const targetYaw = Math.atan2(wx, wz);
+        let diff = targetYaw - state.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        state.yaw += diff * Math.min(1, dt * 12);
 
-          const nx = state.x + (wx / mag) * state.speed * dt;
-          const nz = state.z + (wz / mag) * state.speed * dt;
-          const resolved = resolveFootCollisions(nx, nz);
-          state.x = resolved.x;
-          state.z = resolved.z;
-        }
+        const nx = state.x + (wx / mag) * state.speed * dt;
+        const nz = state.z + (wz / mag) * state.speed * dt;
+        const resolved = resolveFootCollisions(nx, nz);
+        state.x = resolved.x;
+        state.z = resolved.z;
+      }
 
-        // Jump & Gravity
-        if (input.jump && !state.airborne) {
-          state.vy = 7.4;
-          state.airborne = true;
-        }
-        state.vy -= 21.0 * dt;
-        state.y += state.vy * dt;
-        if (state.y <= groundY) {
-          state.y = groundY;
-          state.vy = 0;
-          state.airborne = false;
-        }
+      const movedDist = Math.hypot(state.x - prevX, state.z - prevZ);
 
-        playerMesh.position.set(state.x, state.y, state.z);
-        playerMesh.rotation.y = state.yaw;
-        playerRig.update(dt, { speed: state.speed, maxSpeed: 9.4, airborne: state.airborne });
-        sound.updateFootsteps(dt, state.speed, state.airborne);
+      // Jump & Gravity grounded on terrainHeight
+      if (input.jump && !state.airborne) {
+        state.vy = 7.2;
+        state.airborne = true;
+      }
+      state.vy -= 21.0 * dt;
+      state.y += state.vy * dt;
+      if (state.y <= groundY) {
+        state.y = groundY;
+        state.vy = 0;
+        state.airborne = false;
+      }
 
-        if (!interiors.isInside) {
-          vehicles.update(dt, { throttle: 0, brake: 0, steer: 0, handbrake: false }, state, sound);
-        }
+      playerMesh.position.set(state.x, state.y, state.z);
+      playerMesh.rotation.y = state.yaw;
+      playerRig.update(dt, {
+        speed: movedDist / dt,
+        maxSpeed: 7.5,
+        movedDist,
+        airborne: state.airborne,
+      });
+      sound.updateFootsteps(dt, state.speed, state.airborne);
+
+      if (!interiors.isInside) {
+        vehicles.update(dt, _noControls, state, sound);
       }
     }
 
-    // World updates
     if (interiors.isInside) {
       interiors.update(dt);
       state.district = interiors.activeRoom.name;
@@ -435,38 +587,39 @@ async function boot() {
       city.update(elapsed);
       npcs.update(dt, elapsed, state, hud.dialogueOpen, vehicles.vehicles);
       state.district = city.getDistrictAt(state.x, state.z);
+      effects.update(dt);
     }
 
-    missions.update(dt, elapsed, state, !interiors.isInside);
+    // Pause mission timer during dialogue, pause, or interior fade transition
+    const timerPaused = hud.dialogueOpen || hud.paused || state.isTransitioning;
+    missions.update(timerPaused ? 0 : dt, elapsed, state, !interiors.isInside);
     sky.update(dt, elapsed, state);
 
-    // Smooth GTA 3rd-person follow camera (auto-aligns behind moving car)
+    // Camera follow with anti-clipping
     if (isDriving && camState.manualTimer <= 0 && Math.abs(vehicles.playerVehicle.speed) > 1.0) {
       const desiredYaw = vehicles.playerVehicle.yaw + Math.PI;
       let diff = desiredYaw - camState.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      camState.yaw += diff * Math.min(1, dt * 3.6);
+      camState.yaw += diff * Math.min(1, dt * 3.8);
     }
 
-    const targetDist = interiors.isInside ? 4.4 : isDriving ? 8.8 + Math.min(2.2, state.speed * 0.08) : 6.0;
+    const targetDist = interiors.isInside ? 4.2 : isDriving ? 8.6 + Math.min(2.2, state.speed * 0.08) : 6.0;
     camState.dist += (targetDist - camState.dist) * Math.min(1, dt * 5);
 
-    const lookY = isDriving ? 1.55 : state.y + 1.45;
-    let desiredCamX = state.x + Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist;
-    const desiredCamY = lookY + Math.sin(camState.pitch) * camState.dist;
-    let desiredCamZ = state.z + Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist;
-
-    if (interiors.isInside) {
-      const b = interiors.activeRoom.bounds;
-      desiredCamX = Math.max(b.minX + 0.35, Math.min(b.maxX - 0.35, desiredCamX));
-      desiredCamZ = Math.max(b.minZ + 0.35, Math.min(b.maxZ - 0.35, desiredCamZ));
-    }
+    const lookY = isDriving ? state.y + 1.5 : state.y + 1.45;
+    _camFocus.set(state.x, lookY, state.z);
+    _camDesired.set(
+      state.x + Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist,
+      Math.max(0.85, lookY + Math.sin(camState.pitch) * camState.dist),
+      state.z + Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist
+    );
+    clipCameraToWorld(_camFocus, _camDesired);
 
     const camLerp = Math.min(1, dt * 10);
-    camState.pos.x += (desiredCamX - camState.pos.x) * camLerp;
-    camState.pos.y += (Math.max(0.8, desiredCamY) - camState.pos.y) * camLerp;
-    camState.pos.z += (desiredCamZ - camState.pos.z) * camLerp;
+    camState.pos.x += (_camDesired.x - camState.pos.x) * camLerp;
+    camState.pos.y += (_camDesired.y - camState.pos.y) * camLerp;
+    camState.pos.z += (_camDesired.z - camState.pos.z) * camLerp;
 
     camState.lookAt.x += (state.x - camState.lookAt.x) * Math.min(1, dt * 14);
     camState.lookAt.y += (lookY - camState.lookAt.y) * Math.min(1, dt * 14);
@@ -475,7 +628,6 @@ async function boot() {
     camera.position.copy(camState.pos);
     camera.lookAt(camState.lookAt);
 
-    // Contextual action detection & HUD updates
     currentContextAction = detectContextAction();
     hud.setContextAction(currentContextAction);
 

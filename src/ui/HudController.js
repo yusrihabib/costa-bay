@@ -58,6 +58,7 @@ export class HudController {
       btnSteerR: document.getElementById('btn-steer-r'),
       btnGas: document.getElementById('btn-gas'),
       btnBrake: document.getElementById('btn-brake'),
+      btnHandbrake: document.getElementById('btn-handbrake'),
       btnHorn: document.getElementById('btn-horn'),
       btnLights: document.getElementById('btn-lights'),
       btnExitCar: document.getElementById('btn-exit-car'),
@@ -85,10 +86,49 @@ export class HudController {
     this.steerR = false;
     this.gasDown = false;
     this.brakeDown = false;
+    this.handbrakeDown = false;
     this.dialogueOpen = false;
     this.paused = false;
 
+    // Dirty-check cache to prevent redundant DOM mutations per frame
+    this._cache = {
+      cash: null,
+      district: null,
+      hp: null,
+      stamina: null,
+      speed: null,
+      fps: null,
+      missionKey: null,
+      missionDist: null,
+      actionKey: null,
+    };
+
     this.bindControls();
+  }
+
+  resetAllInputs() {
+    this.joyTouchId = null;
+    this.camTouchId = null;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.sprint = false;
+    this.jumpPressed = false;
+    this.steerL = false;
+    this.steerR = false;
+    this.gasDown = false;
+    this.brakeDown = false;
+    this.handbrakeDown = false;
+    this.camDeltaYaw = 0;
+    this.camDeltaPitch = 0;
+    this.keys.clear();
+
+    // Snap joystick back to its resting CSS coordinates
+    this.el.joyBase.classList.remove('active');
+    this.el.joyBase.style.left = '';
+    this.el.joyBase.style.top = '';
+    this.el.joyKnob.style.transform = 'translate(-50%, -50%)';
+
+    document.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'));
   }
 
   bindControls() {
@@ -129,6 +169,8 @@ export class HudController {
       this.moveX = 0;
       this.moveY = 0;
       this.el.joyBase.classList.remove('active');
+      this.el.joyBase.style.left = '';
+      this.el.joyBase.style.top = '';
       this.el.joyKnob.style.transform = 'translate(-50%, -50%)';
     };
     jz.addEventListener('pointerup', resetJoy);
@@ -156,6 +198,7 @@ export class HudController {
 
     // --- Holdable Mobile Buttons ---
     const bindHold = (el, onDown, onUp) => {
+      if (!el) return;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.cb.onFirstGesture?.();
@@ -178,6 +221,7 @@ export class HudController {
     bindHold(this.el.btnSteerR, () => { this.steerR = true; }, () => { this.steerR = false; });
     bindHold(this.el.btnGas, () => { this.gasDown = true; }, () => { this.gasDown = false; });
     bindHold(this.el.btnBrake, () => { this.brakeDown = true; }, () => { this.brakeDown = false; });
+    bindHold(this.el.btnHandbrake, () => { this.handbrakeDown = true; }, () => { this.handbrakeDown = false; });
 
     this.el.btnAction.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -198,13 +242,11 @@ export class HudController {
       this.el.btnLights.classList.toggle('lit', Boolean(on));
     });
 
-    // Quick mission starter button
     this.el.btnMissionQuick.addEventListener('click', () => {
       this.cb.onFirstGesture?.();
       this.cb.onQuickMission?.();
     });
 
-    // Pause / Settings Modal
     this.el.btnPause.addEventListener('click', () => this.togglePause(true));
     this.el.btnResume.addEventListener('click', () => this.togglePause(false));
     this.el.btnMute.addEventListener('click', () => {
@@ -221,7 +263,6 @@ export class HudController {
       });
     });
 
-    // Dialogue controls
     this.el.dialogClose.addEventListener('click', () => this.closeDialogue());
     const sendChat = () => {
       const txt = this.el.dialogInput.value.trim();
@@ -235,9 +276,14 @@ export class HudController {
       if (e.key === 'Enter') sendChat();
     });
 
-    // Dismiss portrait rotate hint if user prefers portrait
     this.el.btnDismissRotate.addEventListener('click', () => {
       this.el.rotateBanner.classList.add('dismissed');
+    });
+
+    // Clear stuck inputs when tab loses focus
+    window.addEventListener('blur', () => this.resetAllInputs());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.resetAllInputs();
     });
 
     // Desktop Keyboard fallback
@@ -267,7 +313,10 @@ export class HudController {
 
   togglePause(open) {
     this.paused = open;
+    this.resetAllInputs();
     this.el.pauseModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onPauseChange?.(true);
+    else this.cb.onPauseChange?.(false);
   }
 
   pollInputs() {
@@ -303,19 +352,24 @@ export class HudController {
       throttle,
       brake,
       steer,
-      handbrake: this.keys.has('Space'),
+      handbrake: this.handbrakeDown || this.keys.has('Space'),
       dYaw,
       dPitch,
     };
   }
 
   setDrivingMode(isDriving, carName = '') {
+    this.resetAllInputs();
     this.el.footControls.classList.toggle('hidden', isDriving);
     this.el.driveControls.classList.toggle('hidden', !isDriving);
     if (isDriving) this.el.carName.textContent = carName.toUpperCase();
   }
 
   setContextAction(action) {
+    const key = action ? `${action.kind}:${action.shortLabel}` : 'none';
+    if (this._cache.actionKey === key) return;
+    this._cache.actionKey = key;
+
     if (!action) {
       this.el.btnAction.classList.add('inactive');
       this.el.actionLabel.textContent = 'AKSI';
@@ -333,26 +387,59 @@ export class HudController {
   }
 
   updateStats({ cash, district, hp, stamina, speedKmh, fps }) {
-    this.el.cash.textContent = `$${cash.toLocaleString('en-US')}`;
-    this.el.district.textContent = district;
-    this.el.hpBar.style.width = `${Math.max(0, Math.min(100, hp))}%`;
-    this.el.staminaBar.style.width = `${Math.max(0, Math.min(100, stamina))}%`;
-    this.el.speedo.textContent = String(Math.round(speedKmh)).padStart(2, '0');
-    if (fps !== undefined) this.el.fpsVal.textContent = `${fps} FPS`;
+    if (this._cache.cash !== cash) {
+      this._cache.cash = cash;
+      this.el.cash.textContent = `Rp${Math.round(cash).toLocaleString('id-ID')}`;
+    }
+    if (this._cache.district !== district) {
+      this._cache.district = district;
+      this.el.district.textContent = district;
+    }
+    const rHp = Math.round(Math.max(0, Math.min(100, hp)));
+    if (this._cache.hp !== rHp) {
+      this._cache.hp = rHp;
+      this.el.hpBar.style.width = `${rHp}%`;
+    }
+    const rSt = Math.round(Math.max(0, Math.min(100, stamina)));
+    if (this._cache.stamina !== rSt) {
+      this._cache.stamina = rSt;
+      this.el.staminaBar.style.width = `${rSt}%`;
+    }
+    const rSpd = Math.round(speedKmh);
+    if (this._cache.speed !== rSpd) {
+      this._cache.speed = rSpd;
+      this.el.speedo.textContent = String(rSpd).padStart(2, '0');
+    }
+    if (fps !== undefined && this._cache.fps !== fps) {
+      this._cache.fps = fps;
+      this.el.fpsVal.textContent = `${fps} FPS`;
+    }
   }
 
   updateMissionBanner(mission, step, distMeters, timeLeft) {
     if (!mission || !step) {
-      this.el.missionBanner.classList.add('hidden');
-      this.el.btnMissionQuick.classList.remove('hidden');
+      if (this._cache.missionKey !== 'none') {
+        this._cache.missionKey = 'none';
+        this.el.missionBanner.classList.add('hidden');
+        this.el.btnMissionQuick.classList.remove('hidden');
+      }
       return;
     }
-    this.el.missionBanner.classList.remove('hidden');
-    this.el.btnMissionQuick.classList.add('hidden');
-    const timerTxt = timeLeft > 0 ? ` · ${Math.ceil(timeLeft)}s` : '';
-    this.el.missionTitle.textContent = `${mission.title}${timerTxt}`;
-    this.el.missionSub.textContent = step.label;
-    this.el.missionDist.textContent = `${Math.round(distMeters)}m`;
+    const timerSec = timeLeft > 0 ? Math.ceil(timeLeft) : 0;
+    const mKey = `${mission.id}:${step.label}:${timerSec}`;
+    if (this._cache.missionKey !== mKey) {
+      this._cache.missionKey = mKey;
+      this.el.missionBanner.classList.remove('hidden');
+      this.el.btnMissionQuick.classList.add('hidden');
+      const timerTxt = timerSec > 0 ? ` · ${timerSec}d` : '';
+      this.el.missionTitle.textContent = `${mission.title}${timerTxt}`;
+      this.el.missionSub.textContent = step.label;
+    }
+    const rDist = Math.round(distMeters);
+    if (this._cache.missionDist !== rDist) {
+      this._cache.missionDist = rDist;
+      this.el.missionDist.textContent = `${rDist}m`;
+    }
   }
 
   showToast(title, sub) {
@@ -364,15 +451,20 @@ export class HudController {
   }
 
   async playFade(midAction) {
+    this.resetAllInputs();
     this.el.fadeOverlay.classList.add('active');
     await new Promise((r) => setTimeout(r, 240));
-    await midAction();
-    await new Promise((r) => setTimeout(r, 120));
-    this.el.fadeOverlay.classList.remove('active');
+    try {
+      await midAction();
+    } finally {
+      await new Promise((r) => setTimeout(r, 120));
+      this.el.fadeOverlay.classList.remove('active');
+    }
   }
 
   openDialogue(npc, text, replies) {
     this.dialogueOpen = true;
+    this.resetAllInputs();
     this.el.dialogName.textContent = npc.name;
     this.el.dialogRole.textContent = npc.role;
     this.el.dialogBody.textContent = text;

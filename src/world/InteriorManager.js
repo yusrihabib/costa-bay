@@ -49,11 +49,21 @@ export class InteriorManager {
     return ret;
   }
 
-  placeProp(group, key, x, z, { targetHeight = null, scale = 1, rotY = 0, y = 0 } = {}) {
+  placeProp(group, key, x, z, { targetHeight = null, scale = 1, rotY = 0, y = 0, colliders = null, solid = false } = {}) {
     const raw = this.assets.cloneStatic(key);
     const fitted = this.assets.fitModel(raw, { targetHeight, scale, rotY });
     fitted.position.set(x, y, z);
     group.add(fitted);
+    if (solid && colliders) {
+      fitted.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(fitted);
+      colliders.push({
+        minX: box.min.x + 0.08,
+        maxX: box.max.x - 0.08,
+        minZ: box.min.z + 0.08,
+        maxZ: box.max.z - 0.08,
+      });
+    }
     return fitted;
   }
 
@@ -152,21 +162,22 @@ export class InteriorManager {
     this.root.add(group);
     const interactables = [];
     const indoorNpcs = [];
+    const colliders = [];
 
     if (id === 'safehouse') {
       const w = 12, d = 10, h = 4.4;
       this.createRoomShell(group, { w, d, h, floorColor: 0xc89b6e, wallColor: 0xf4eadc, accentColor: 0xe6d4bc });
 
       this.placeProp(group, 'int_carpet', -1.8, -0.3, { scale: 0.45, y: 0.03 });
-      this.placeProp(group, 'int_couch', -2.8, -2.5, { targetHeight: 1.15, rotY: 0.15 });
-      this.placeProp(group, 'int_table_round', -1.8, -0.3, { targetHeight: 0.72 });
+      this.placeProp(group, 'int_couch', -2.8, -2.5, { targetHeight: 1.15, rotY: 0.15, colliders, solid: true });
+      this.placeProp(group, 'int_table_round', -1.8, -0.3, { targetHeight: 0.72, colliders, solid: true });
       this.placeProp(group, 'int_lamp', -1.8, -0.3, { targetHeight: 0.52, y: 0.72 });
-      this.placeProp(group, 'int_bed', 3.4, -2.6, { targetHeight: 1.05, rotY: 0 });
-      this.placeProp(group, 'int_bookshelf', 5.2, 0.5, { targetHeight: 2.25, rotY: -Math.PI / 2 });
-      this.placeProp(group, 'int_fridge', -5.0, 2.2, { targetHeight: 2.1, rotY: Math.PI / 2 });
-      this.placeProp(group, 'int_plant_1', -4.9, -3.9, { targetHeight: 1.55 });
-      this.placeProp(group, 'int_plant_2', 4.9, 3.6, { targetHeight: 1.35 });
-      this.placeProp(group, 'int_chair_1', 1.2, 1.4, { targetHeight: 1.0, rotY: -0.6 });
+      this.placeProp(group, 'int_bed', 3.4, -2.6, { targetHeight: 1.05, rotY: 0, colliders, solid: true });
+      this.placeProp(group, 'int_bookshelf', 5.2, 0.5, { targetHeight: 2.25, rotY: -Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'int_fridge', -5.0, 2.2, { targetHeight: 2.1, rotY: Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'int_plant_1', -4.9, -3.9, { targetHeight: 1.55, colliders, solid: true });
+      this.placeProp(group, 'int_plant_2', 4.9, 3.6, { targetHeight: 1.35, colliders, solid: true });
+      this.placeProp(group, 'int_chair_1', 1.2, 1.4, { targetHeight: 1.0, rotY: -0.6, colliders, solid: true });
 
       interactables.push({
         id: 'rest_bed',
@@ -185,6 +196,7 @@ export class InteriorManager {
         exit: { x: 0, z: d / 2 - 1.25 },
         interactables,
         indoorNpcs,
+        colliders,
         group,
       };
     }
@@ -193,27 +205,24 @@ export class InteriorManager {
       const w = 13, d = 11, h = 4.5;
       this.createRoomShell(group, { w, d, h, floorColor: 0xd8be9e, wallColor: 0xfaefe1, accentColor: 0xd98a5f });
 
-      // Barista counter along back wall
-      this.placeProp(group, 'int_cabinet', -2.4, -4.1, { targetHeight: 1.0 });
-      this.placeProp(group, 'int_cabinet', -0.4, -4.1, { targetHeight: 1.0 });
-      this.placeProp(group, 'int_oven', 1.7, -4.1, { targetHeight: 1.05 });
-      this.placeProp(group, 'int_fridge', 4.2, -4.1, { targetHeight: 2.1 });
+      this.placeProp(group, 'int_cabinet', -2.4, -4.1, { targetHeight: 1.0, colliders, solid: true });
+      this.placeProp(group, 'int_cabinet', -0.4, -4.1, { targetHeight: 1.0, colliders, solid: true });
+      this.placeProp(group, 'int_oven', 1.7, -4.1, { targetHeight: 1.05, colliders, solid: true });
+      this.placeProp(group, 'int_fridge', 4.2, -4.1, { targetHeight: 2.1, colliders, solid: true });
       this.placeProp(group, 'int_lamp', -0.4, -4.0, { targetHeight: 0.45, y: 1.0 });
 
-      // Café seating tables
-      this.placeProp(group, 'int_table_round', -3.6, 0.2, { targetHeight: 0.82 });
-      this.placeProp(group, 'int_chair_1', -4.7, 0.2, { targetHeight: 0.95, rotY: Math.PI / 2 });
-      this.placeProp(group, 'int_chair_1', -2.5, 0.2, { targetHeight: 0.95, rotY: -Math.PI / 2 });
+      this.placeProp(group, 'int_table_round', -3.6, 0.2, { targetHeight: 0.82, colliders, solid: true });
+      this.placeProp(group, 'int_chair_1', -4.7, 0.2, { targetHeight: 0.95, rotY: Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'int_chair_1', -2.5, 0.2, { targetHeight: 0.95, rotY: -Math.PI / 2, colliders, solid: true });
 
-      this.placeProp(group, 'int_table_large', 3.4, 0.8, { targetHeight: 0.84 });
-      this.placeProp(group, 'int_chair_2', 2.0, 0.8, { targetHeight: 0.98, rotY: Math.PI / 2 });
-      this.placeProp(group, 'int_chair_2', 4.8, 0.8, { targetHeight: 0.98, rotY: -Math.PI / 2 });
+      this.placeProp(group, 'int_table_large', 3.4, 0.8, { targetHeight: 0.84, colliders, solid: true });
+      this.placeProp(group, 'int_chair_2', 2.0, 0.8, { targetHeight: 0.98, rotY: Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'int_chair_2', 4.8, 0.8, { targetHeight: 0.98, rotY: -Math.PI / 2, colliders, solid: true });
 
-      this.placeProp(group, 'int_plant_1', -5.4, -4.2, { targetHeight: 1.75 });
-      this.placeProp(group, 'int_plant_2', 5.4, 3.8, { targetHeight: 1.55 });
+      this.placeProp(group, 'int_plant_1', -5.4, -4.2, { targetHeight: 1.75, colliders, solid: true });
+      this.placeProp(group, 'int_plant_2', 5.4, 3.8, { targetHeight: 1.55, colliders, solid: true });
       this.placeProp(group, 'int_carpet', 0, 0.8, { scale: 0.45, y: 0.03 });
 
-      // Barista Maya behind the counter!
       indoorNpcs.push(this.addIndoorNpc(group, 'char_woman', -1.2, -2.7, 0, {
         id: 'maya',
         name: 'Maya',
@@ -223,7 +232,7 @@ export class InteriorManager {
 
       interactables.push({
         id: 'buy_coffee',
-        label: 'BELI ESPRESSO ($25 · SPEED BOOST)',
+        label: 'BELI ESPRESSO (Rp5.000 · SPEED BOOST)',
         x: 0.8,
         z: -2.6,
         radius: 2.2,
@@ -238,23 +247,23 @@ export class InteriorManager {
         exit: { x: 0, z: d / 2 - 1.25 },
         interactables,
         indoorNpcs,
+        colliders,
         group,
       };
     }
 
-    // Coastal Market
     const w = 13, d = 11, h = 4.6;
     this.createRoomShell(group, { w, d, h, floorColor: 0xd9d5cc, wallColor: 0xf3f5f7, accentColor: 0x3b8f7a });
 
-    this.placeProp(group, 'int_bookshelf', -4.8, -2.5, { targetHeight: 2.3, rotY: Math.PI / 2 });
-    this.placeProp(group, 'int_bookshelf', -4.8, 1.2, { targetHeight: 2.3, rotY: Math.PI / 2 });
-    this.placeProp(group, 'int_fridge', 4.9, -2.8, { targetHeight: 2.2, rotY: -Math.PI / 2 });
-    this.placeProp(group, 'int_fridge', 4.9, 0.2, { targetHeight: 2.2, rotY: -Math.PI / 2 });
-    this.placeProp(group, 'int_cabinet', -0.8, -3.9, { targetHeight: 1.0 });
-    this.placeProp(group, 'int_cabinet', 1.2, -3.9, { targetHeight: 1.0 });
-    this.placeProp(group, 'int_table_large', 0, 0.2, { targetHeight: 0.85 });
-    this.placeProp(group, 'int_plant_2', -5.2, 4.1, { targetHeight: 1.5 });
-    this.placeProp(group, 'int_plant_1', 5.1, 4.0, { targetHeight: 1.6 });
+    this.placeProp(group, 'int_bookshelf', -4.8, -2.5, { targetHeight: 2.3, rotY: Math.PI / 2, colliders, solid: true });
+    this.placeProp(group, 'int_bookshelf', -4.8, 1.2, { targetHeight: 2.3, rotY: Math.PI / 2, colliders, solid: true });
+    this.placeProp(group, 'int_fridge', 4.9, -2.8, { targetHeight: 2.2, rotY: -Math.PI / 2, colliders, solid: true });
+    this.placeProp(group, 'int_fridge', 4.9, 0.2, { targetHeight: 2.2, rotY: -Math.PI / 2, colliders, solid: true });
+    this.placeProp(group, 'int_cabinet', -0.8, -3.9, { targetHeight: 1.0, colliders, solid: true });
+    this.placeProp(group, 'int_cabinet', 1.2, -3.9, { targetHeight: 1.0, colliders, solid: true });
+    this.placeProp(group, 'int_table_large', 0, 0.2, { targetHeight: 0.85, colliders, solid: true });
+    this.placeProp(group, 'int_plant_2', -5.2, 4.1, { targetHeight: 1.5, colliders, solid: true });
+    this.placeProp(group, 'int_plant_1', 5.1, 4.0, { targetHeight: 1.6, colliders, solid: true });
 
     indoorNpcs.push(this.addIndoorNpc(group, 'char_suit', 0.4, -2.5, 0, {
       id: 'rico',
@@ -265,7 +274,7 @@ export class InteriorManager {
 
     interactables.push({
       id: 'market_contract',
-      label: 'AMBIL KONTRAK KURIR ($450)',
+      label: 'AMBIL KONTRAK KURIR',
       x: -1.8,
       z: -2.4,
       radius: 2.2,
@@ -280,6 +289,7 @@ export class InteriorManager {
       exit: { x: 0, z: d / 2 - 1.25 },
       interactables,
       indoorNpcs,
+      colliders,
       group,
     };
   }
