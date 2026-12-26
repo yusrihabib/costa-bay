@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>COSTA BAY — Tropical Open-World</title>
+  <title>COSTA BAY — Edisi Nusantara</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23141921'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ebb038'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./src/styles.css">
 </head>
@@ -15,132 +15,134 @@
   <div id="game-shell">
     <canvas id="game-canvas"></canvas>
 
-    <!-- Loading Screen -->
-    <div id="loading-screen">
+    <!-- Loading Screen (subtle batik motif ONLY here & menus) -->
+    <div id="loading-screen" class="batik-bg">
       <div class="load-card">
-        <div class="load-kicker">PALMA COAST · OPEN WORLD</div>
+        <div class="load-kicker">PESISIR NUSANTARA · DUNIA TERBUKA</div>
         <h1 class="load-title">COSTA BAY</h1>
-        <div class="load-bar-track">
-          <div id="load-bar-fill"></div>
-        </div>
-        <div id="load-text">Menyiapkan aset kota…</div>
+        <div class="load-bar-track"><div id="load-bar-fill"></div></div>
+        <div id="load-text">Menyiapkan kota Costa Bay…</div>
       </div>
     </div>
 
-    <!-- Smooth Interior Transition Fade -->
+    <!-- Title / Save Start Overlay (batik motif) -->
+    <div id="title-screen" class="batik-bg hidden">
+      <div class="title-card">
+        <div class="load-kicker">EDISI INDONESIA</div>
+        <h1 class="load-title">COSTA BAY</h1>
+        <p class="title-sub">Pulang merantau ke pesisir Kampung Melati. Bantu warga, rawat warung Bu Sri, dan jaga Pasar Rakyat.</p>
+        <div class="title-actions">
+          <button id="btn-continue" type="button" class="btn-gold hidden">LANJUTKAN</button>
+          <button id="btn-new-game" type="button" class="btn-flat">GAME BARU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interior Transition Fade -->
     <div id="fade-overlay"></div>
 
-    <!-- Portrait Orientation Suggestion (Landscape-first GTA Mobile) -->
+    <!-- Portrait Orientation Suggestion -->
     <div id="rotate-banner">
       <div class="rotate-box">
         <svg class="rotate-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <rect x="6" y="3" width="12" height="18" rx="2"/>
-          <path d="M12 18h.01"/>
+          <rect x="6" y="3" width="12" height="18" rx="2"/><path d="M12 18h.01"/>
         </svg>
         <div class="rotate-title">Putar HP ke Mode Landscape</div>
-        <p class="rotate-desc">Kontrol setir, pedal, dan radar COSTA BAY dirancang optimal untuk layar miring ala GTA Mobile.</p>
-        <button id="btn-dismiss-rotate" type="button" class="btn-flat">Lanjut Tetap Portrait</button>
+        <p class="rotate-desc">Kontrol COSTA BAY paling nyaman dimainkan mendatar (landscape).</p>
+        <button id="btn-dismiss-rotate" type="button" class="btn-flat">Lanjut Portrait</button>
       </div>
     </div>
 
-    <!-- Fullscreen Camera Look Zone (Right/Center Backdrop) -->
+    <!-- Fullscreen Camera Look Zone -->
     <div id="cam-zone" aria-hidden="true"></div>
 
-    <!-- Top HUD Strip -->
-    <div id="hud-top">
-      <!-- Top-Center Mission Objective -->
+    <!-- Top-Left: Square 1:1 HiDPI Radar Minimap (tap to open Peta Besar) -->
+    <div id="radar-wrap">
+      <button id="radar-btn" type="button" aria-label="Buka Peta Besar">
+        <canvas id="radar-canvas" width="220" height="220"></canvas>
+      </button>
+      <div class="vital-bars">
+        <div class="bar-track" title="Kesehatan"><div id="bar-hp" class="bar-fill hp"></div></div>
+        <div class="bar-track" title="Stamina"><div id="bar-stamina" class="bar-fill stamina"></div></div>
+      </div>
+    </div>
+
+    <!-- Top-Center Mission Objective / Quick Mission -->
+    <div id="hud-center-top">
       <div id="mission-banner" class="hidden">
         <div class="mission-row">
-          <span id="mission-title">BALAP PESISIR</span>
+          <span id="mission-title">ANTAR PECEL LELE</span>
           <span id="mission-dist">120m</span>
         </div>
-        <div id="mission-sub">Ikuti penanda emas di radar</div>
+        <div id="mission-sub">Ikuti garis GPS di radar</div>
       </div>
-
       <button id="btn-mission-quick" type="button" title="Mulai Misi (M)">
-        <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
           <path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z"/>
         </svg>
         <span>MISI</span>
       </button>
-
-      <!-- Top-Right Cash, District & Menu -->
-      <div id="hud-right-status">
-        <div class="status-stack">
-          <div id="hud-cash">$500</div>
-          <div id="hud-district">SUNSET VILLAS</div>
-        </div>
-        <button id="btn-pause" type="button" aria-label="Menu & Grafis">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="18" height="18">
-            <line x1="4" y1="7" x2="20" y2="7"/>
-            <line x1="4" y1="12" x2="20" y2="12"/>
-            <line x1="4" y1="17" x2="20" y2="17"/>
-          </svg>
-        </button>
-      </div>
     </div>
 
-    <!-- Event Toast Notification -->
+    <!-- Top-Right: Rupiah, District + Clock, Menu -->
+    <div id="hud-right-status">
+      <div class="status-stack">
+        <div id="hud-cash">Rp250.000</div>
+        <div id="hud-district">15:12 · KAMPUNG MELATI</div>
+      </div>
+      <button id="btn-pause" type="button" aria-label="Menu & Pengaturan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="20" height="20">
+          <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Toast Notification -->
     <div id="hud-toast">
-      <div id="toast-title">MISI SELESAI</div>
-      <div id="toast-sub">Hadiah masuk ke saldo</div>
+      <div id="toast-title">INFO</div>
+      <div id="toast-sub">Costa Bay</div>
     </div>
 
-    <!-- Bottom-Left: GTA Radar Minimap + Vitality Bars -->
-    <div id="radar-wrap">
-      <div class="radar-frame">
-        <canvas id="radar-canvas" width="136" height="136"></canvas>
-      </div>
-      <div class="vital-bars">
-        <div class="bar-track"><div id="bar-hp" class="bar-fill hp"></div></div>
-        <div class="bar-track"><div id="bar-stamina" class="bar-fill stamina"></div></div>
-      </div>
-    </div>
-
-    <!-- Touch Controls: ON FOOT -->
+    <!-- Touch Controls: ON FOOT (bottom-left strictly joystick) -->
     <div id="controls-foot">
       <div id="joy-zone">
-        <div id="joy-base">
-          <div id="joy-knob"></div>
-        </div>
+        <div id="joy-base"><div id="joy-knob"></div></div>
       </div>
 
       <div class="action-cluster">
-        <button id="btn-action" type="button" class="act-btn primary inactive">
-          <svg id="btn-action-icon" viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
-            <path d="M5 17h14v-5l-2-5H7l-2 5v5z"/>
-          </svg>
-          <span id="btn-action-label">AKSI</span>
-        </button>
+        <div class="context-pair">
+          <button id="btn-action-2" type="button" class="act-btn secondary hidden">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M4 5h16v10H8l-4 4V5z"/></svg>
+            <span id="btn-action-2-label">BICARA</span>
+          </button>
+          <button id="btn-action" type="button" class="act-btn primary inactive">
+            <svg id="btn-action-icon" viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+              <path d="M5 17h14v-5l-2-5H7l-2 5v5z"/>
+            </svg>
+            <span id="btn-action-label">AKSI</span>
+          </button>
+        </div>
         <div class="sub-actions">
           <button id="btn-sprint" type="button" class="act-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="19" height="19">
-              <path d="M13 4l-2 6h5l-4 10 1-7H8l5-9z"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M13 4l-2 6h5l-4 10 1-7H8l5-9z"/></svg>
             <span>LARI</span>
           </button>
           <button id="btn-jump" type="button" class="act-btn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="19" height="19">
-              <path d="M12 19V5m0 0l-5 5m5-5l5 5"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="18" height="18"><path d="M12 19V5m0 0l-5 5m5-5l5 5"/></svg>
             <span>LOMPAT</span>
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Touch Controls: DRIVING -->
+    <!-- Touch Controls: DRIVING (bottom-left strictly steer) -->
     <div id="controls-drive" class="hidden">
       <div class="steer-cluster">
         <button id="btn-steer-l" type="button" class="drive-btn steer" aria-label="Belok Kiri">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="24" height="24">
-            <path d="M15 6l-6 6 6 6"/>
-          </svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="24" height="24"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
         <button id="btn-steer-r" type="button" class="drive-btn steer" aria-label="Belok Kanan">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="24" height="24">
-            <path d="M9 6l6 6-6 6"/>
-          </svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="24" height="24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
       </div>
 
@@ -149,27 +151,20 @@
           <div class="speedo-box">
             <span id="speedo-val">00</span>
             <div class="speedo-meta">
-              <span class="speedo-unit">KM/H</span>
-              <span id="speedo-car">PALMA GT</span>
+              <span class="speedo-unit">KM/J</span>
+              <span id="speedo-car">BEBEK 125</span>
             </div>
           </div>
           <button id="btn-horn" type="button" class="mini-drive-btn" title="Klakson (H)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
           </button>
           <button id="btn-lights" type="button" class="mini-drive-btn" title="Lampu (L)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3"/></svg>
           </button>
-          <button id="btn-exit-car" type="button" class="mini-drive-btn exit" title="Keluar Mobil (F)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-            </svg>
+          <button id="btn-exit-car" type="button" class="mini-drive-btn exit" title="Turun (F)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </div>
-
         <div class="pedal-row">
           <button id="btn-handbrake" type="button" class="pedal-btn handbrake" title="Rem Tangan (Space)">TARIK</button>
           <button id="btn-brake" type="button" class="pedal-btn brake">REM</button>
@@ -178,33 +173,67 @@
       </div>
     </div>
 
-    <!-- NPC AI Dialogue Drawer -->
+    <!-- NPC Explicit-Action Dialogue Drawer -->
     <div id="dialog-panel" class="hidden">
       <div class="dialog-head">
         <div>
           <div id="dialog-name">Maya</div>
-          <div id="dialog-role">Barista Café Palma</div>
+          <div id="dialog-role">Pemilik Warkop Palma</div>
         </div>
         <button id="dialog-close" type="button" aria-label="Tutup">×</button>
       </div>
       <div id="dialog-body">Selamat datang di Costa Bay!</div>
       <div id="dialog-replies"></div>
-      <div class="dialog-input-row">
-        <input id="dialog-input" type="text" placeholder="Ketik pesan ke warga ini…" autocomplete="off">
-        <button id="dialog-send" type="button">KIRIM</button>
+    </div>
+
+    <!-- Peta Besar (Fullscreen Interactive GPS Map) -->
+    <div id="bigmap-modal" class="hidden">
+      <div class="bigmap-card">
+        <div class="bigmap-head">
+          <div>
+            <div class="pause-kicker">NAVIGASI GPS</div>
+            <div class="pause-title">PETA COSTA BAY</div>
+          </div>
+          <button id="btn-close-map" type="button" class="btn-flat">TUTUP</button>
+        </div>
+        <canvas id="bigmap-canvas" width="600" height="440"></canvas>
+        <div class="bigmap-legend">
+          <span><i class="dot" style="background:#38bdf8"></i>Rumah</span>
+          <span><i class="dot" style="background:#22c55e"></i>Masjid / Taman</span>
+          <span><i class="dot" style="background:#f59e0b"></i>Kuliner</span>
+          <span><i class="dot" style="background:#ef4444"></i>SPBU</span>
+          <span><i class="dot" style="background:#a855f7"></i>Bengkel</span>
+          <span><i class="dot" style="background:#fbbf24"></i>Misi</span>
+          <span class="tip">Ketuk peta untuk pasang rute GPS</span>
+        </div>
       </div>
     </div>
 
-    <!-- Pause & Graphics Settings Modal -->
-    <div id="pause-modal" class="hidden">
+    <!-- Garage Modal -->
+    <div id="garage-modal" class="hidden">
+      <div class="pause-card">
+        <div class="pause-header">
+          <div>
+            <div class="pause-kicker">RUMAH KONTRAKAN</div>
+            <div class="pause-title">GARASI</div>
+          </div>
+          <button id="btn-close-garage" type="button" class="btn-flat">TUTUP</button>
+        </div>
+        <div id="garage-list" class="garage-list"></div>
+      </div>
+    </div>
+
+    <!-- Pause & Settings Modal (batik motif) -->
+    <div id="pause-modal" class="batik-bg hidden">
       <div class="pause-card">
         <div class="pause-header">
           <div>
             <div class="pause-kicker">COSTA BAY</div>
-            <div class="pause-title">PENGATURAN</div>
+            <div class="pause-title">MENU &amp; PENGATURAN</div>
           </div>
           <div id="fps-val" class="fps-pill">60 FPS</div>
         </div>
+        <div id="stats-row" class="stats-row">Draw: 0 · Segitiga: 0 · Preset: Seimbang</div>
 
         <div class="setting-group">
           <div class="setting-label">Kualitas Visual</div>
@@ -226,14 +255,32 @@
           </div>
         </div>
 
-        <div class="setting-group">
-          <div class="setting-label">Kontrol Desktop</div>
-          <div class="key-hint">WASD Jalan/Setir · Shift Lari · Space Lompat/Rem · F Masuk Mobil/Pintu/Bicara · H Klakson · L Lampu · M Misi</div>
-        </div>
-
         <div class="pause-actions">
           <button id="btn-mute" type="button" class="btn-flat">Suara: Aktif</button>
-          <button id="btn-resume" type="button" class="btn-gold">LANJUT MAIN</button>
+          <button id="btn-open-credits" type="button" class="btn-flat">Kredit</button>
+          <button id="btn-resume" type="button" class="btn-gold">LANJUT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kredit & Lisensi Modal (CC BY 4.0 + Rocketbox MIT) -->
+    <div id="credits-modal" class="batik-bg hidden">
+      <div class="pause-card credits-card">
+        <div class="pause-header">
+          <div>
+            <div class="pause-kicker">LISENSI &amp; ATRIBUT</div>
+            <div class="pause-title">KREDIT</div>
+          </div>
+          <button id="btn-close-credits" type="button" class="btn-flat">TUTUP</button>
+        </div>
+        <div class="credits-body">
+          <p><strong>Asia 3D Assets (CC BY 4.0)</strong><br>
+          "Asia 3D Assets" by PandhuWibowo, https://github.com/PandhuWibowo/asia-3d-assets, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Models optimized and modified for COSTA BAY.</p>
+          <p style="margin-top:8px"><strong>Cadangan CC0:</strong> Quaternius (CC0 1.0), Kenney (CC0 1.0), KayKit (CC0 1.0).</p>
+          <pre class="rocketbox-text">MIT License — Copyright (c) 2020 Microsoft (Rocketbox Avatar Library)
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.</pre>
         </div>
       </div>
     </div>

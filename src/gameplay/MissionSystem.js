@@ -1,67 +1,88 @@
 import * as THREE from 'three';
+import { MISSION_REWARDS, formatRp } from '../config/Economy.js';
+import { getGroundHeight } from '../world/TerrainHeight.js';
 
 export const MISSIONS = {
-  coffee_express: {
-    id: 'coffee_express',
-    title: 'KOPI EKSPRES',
-    reward: 350,
-    timeLimit: 75,
-    steps: [
-      { label: 'Ambil pesanan di depan Café Palma', x: -8, z: 72, radius: 5.0 },
-      { label: 'Antar cepat ke Marina Strip Depot', x: 74, z: 58, radius: 5.5 },
-    ],
-  },
-  coastal_race: {
-    id: 'coastal_race',
-    title: 'BALAP PESISIR',
-    reward: 600,
-    timeLimit: 90,
-    steps: [
-      { label: 'Checkpoint 1/5 · Palma Boulevard Barat', x: -28, z: 84, radius: 6.5 },
-      { label: 'Checkpoint 2/5 · Palma Beachfront', x: 28, z: 84, radius: 6.5 },
-      { label: 'Checkpoint 3/5 · Tikungan Marina Timur', x: 84, z: 84, radius: 6.5 },
-      { label: 'Checkpoint 4/5 · Marina Avenue Utara', x: 84, z: 0, radius: 6.5 },
-      { label: 'Finish 5/5 · Central Plaza Timur', x: 28, z: 28, radius: 7.0 },
-    ],
-  },
-  vip_delivery: {
-    id: 'vip_delivery',
-    title: 'PAKET VIP',
-    reward: 450,
-    timeLimit: 80,
-    steps: [
-      { label: 'Ambil paket di Coastal Market Plaza', x: 0, z: 2, radius: 5.5 },
-      { label: 'Antar ke Palma Boutique Hotel', x: 9, z: 72, radius: 5.5 },
-    ],
-  },
-  beach_taxi: {
-    id: 'beach_taxi',
-    title: 'TAKSI PANTAI',
-    reward: 550,
+  antar_pecel_lele: {
+    id: 'antar_pecel_lele',
+    title: 'ANTAR PECEL LELE',
+    reward: MISSION_REWARDS.antar_pecel_lele,
     timeLimit: 85,
+    storyFlag: 'pecel',
     steps: [
-      { label: 'Jemput Elena di Palma Boardwalk', x: -6, z: 87, radius: 6.0 },
-      { label: 'Antar ke Costa Tower Downtown', x: -8, z: -42, radius: 6.5 },
+      { label: 'Ambil pesanan di Tenda Bu Sri (Alun-Alun)', x: -7.5, z: 6.5, radius: 5.5 },
+      { label: 'Antar hangat ke Rumah Kampung Melati', x: -62, z: 72, radius: 6.5 },
+      { label: 'Antar pesanan terakhir ke Mart Nusantara', x: 2, z: -44, radius: 6.5 },
     ],
   },
-  city_tour: {
-    id: 'city_tour',
-    title: 'TUR COSTA BAY',
-    reward: 400,
-    timeLimit: 0,
+  ojek_penumpang: {
+    id: 'ojek_penumpang',
+    title: 'OJEK PENUMPANG',
+    reward: MISSION_REWARDS.ojek_penumpang,
+    timeLimit: 90,
+    requiresBike: true,
+    storyFlag: 'ojek',
     steps: [
-      { label: 'Kunjungi area Safehouse Sunset Villas', x: -62, z: 72, radius: 6.0 },
-      { label: 'Kunjungi Café Palma di tepi pantai', x: -8, z: 72, radius: 6.0 },
-      { label: 'Kunjungi Coastal Market di Central Plaza', x: 0, z: 2, radius: 6.0 },
+      { label: 'Jemput penumpang di Pos Ronda (naik motor)', x: -41, z: 74, radius: 6.0, onReach: 'mount_passenger' },
+      { label: 'Antar penumpang dengan aman ke Pusat Kota', x: 2, z: -42, radius: 6.5, onReach: 'unmount_passenger' },
+    ],
+  },
+  narik_angkot: {
+    id: 'narik_angkot',
+    title: 'NARIK ANGKOT',
+    reward: MISSION_REWARDS.narik_angkot,
+    timeLimit: 110,
+    storyFlag: 'angkot',
+    steps: [
+      { label: 'Halte 1/4 · Kampung Melati', x: -42, z: 80, radius: 6.5, stopBonus: 25000 },
+      { label: 'Halte 2/4 · Pantai Palma', x: 0, z: 80, radius: 6.5, stopBonus: 25000 },
+      { label: 'Halte 3/4 · Pelabuhan Bahari', x: 56, z: 80, radius: 6.5, stopBonus: 25000 },
+      { label: 'Halte 4/4 · Alun-Alun Selatan', x: 0, z: 24, radius: 7.0, stopBonus: 25000 },
+    ],
+  },
+  balap_pantai: {
+    id: 'balap_pantai',
+    title: 'BALAP PANTAI vs AI',
+    reward: MISSION_REWARDS.balap_pantai,
+    timeLimit: 110,
+    isRace: true,
+    storyFlag: 'balap',
+    steps: [
+      { label: 'Start 1/5 · Palma Boulevard Barat', x: -56, z: 84, radius: 7.5 },
+      { label: 'CP 2/5 · Pantai Palma', x: 0, z: 84, radius: 7.5 },
+      { label: 'CP 3/5 · Tikungan Pelabuhan Timur', x: 84, z: 84, radius: 8.0 },
+      { label: 'CP 4/5 · Jalur Timur Utara', x: 84, z: 0, radius: 8.0 },
+      { label: 'Finish 5/5 · Alun-Alun Timur', x: 28, z: 28, radius: 8.5 },
+    ],
+  },
+  antar_ikan: {
+    id: 'antar_ikan',
+    title: 'ANTAR IKAN FESTIVAL',
+    reward: MISSION_REWARDS.antar_ikan,
+    timeLimit: 95,
+    storyFlag: 'ikan_climax',
+    steps: [
+      { label: 'Muat ikan segar dari Kapten Bahar (Pelabuhan)', x: 52, z: 72, radius: 6.5 },
+      { label: 'Kirim cepat ke Pasar Rakyat Pak Darto!', x: 0, z: -2, radius: 7.0 },
     ],
   },
 };
 
-const MISSION_ORDER = ['coastal_race', 'coffee_express', 'vip_delivery', 'beach_taxi', 'city_tour'];
+export const MISSION_ORDER = [
+  'antar_pecel_lele',
+  'ojek_penumpang',
+  'narik_angkot',
+  'balap_pantai',
+  'antar_ikan',
+];
 
 /**
- * GTA-style mission manager with 3D vertical light beacons, distance tracking,
- * timer, cash rewards, and automatic next-mission availability.
+ * GTA-style Mission Manager supporting:
+ * - 5 complete Indonesian missions with Rupiah rewards
+ * - Ojek pillion passenger mounting callback
+ * - Angkot halte bonuses
+ * - Head-to-head Beach Race against an AI Rival vehicle
+ * - Repeatable missions on failure + Story completion climax
  */
 export class MissionSystem {
   constructor(scene, sound) {
@@ -70,10 +91,14 @@ export class MissionSystem {
     this.active = null;
     this.stepIdx = 0;
     this.timeLeft = 0;
-    this.completedCount = 0;
+    this.completedIds = new Set();
     this.orderIdx = 0;
+    this.lastFailedId = null;
+
     this.onNotify = null;
     this.onCashEarned = null;
+    this.onCompleteMission = null;
+    this.onEvent = null; // (eventName, mission) => void
 
     this.beacon = this.createBeacon();
     this.beacon.visible = false;
@@ -82,24 +107,24 @@ export class MissionSystem {
 
   createBeacon() {
     const g = new THREE.Group();
-    const ringGeo = new THREE.TorusGeometry(2.4, 0.16, 12, 32);
+    const ringGeo = new THREE.TorusGeometry(2.5, 0.16, 10, 28);
     ringGeo.rotateX(Math.PI / 2);
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
-    ring.position.y = 0.28;
+    ring.position.y = 0.25;
     g.add(ring);
 
-    const beamGeo = new THREE.CylinderGeometry(1.9, 2.3, 18, 20, 1, true);
+    const beamGeo = new THREE.CylinderGeometry(1.9, 2.3, 20, 18, 1, true);
     const beam = new THREE.Mesh(
       beamGeo,
       new THREE.MeshBasicMaterial({
         color: 0xfbbf24,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.2,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    beam.position.y = 9.0;
+    beam.position.y = 10;
     g.add(beam);
 
     const arrow = new THREE.Mesh(
@@ -107,23 +132,41 @@ export class MissionSystem {
       new THREE.MeshBasicMaterial({ color: 0xfde047 })
     );
     arrow.rotation.x = Math.PI;
-    arrow.position.y = 5.2;
+    arrow.position.y = 5.4;
     g.add(arrow);
     g.userData.arrow = arrow;
     return g;
   }
 
+  get completedCount() {
+    return this.completedIds.size;
+  }
+
   startMission(id) {
     const def = MISSIONS[id];
     if (!def) return;
+    if (this.active && this.active.isRace) this.onEvent?.('clear_race', this.active);
+    this.onEvent?.('unmount_passenger', def);
+
     this.active = def;
     this.stepIdx = 0;
     this.timeLeft = def.timeLimit || 0;
+    this.lastFailedId = null;
     this.syncBeacon();
-    if (this.onNotify) this.onNotify(`MISI DIMULAI · ${def.title}`, def.steps[0].label);
+    if (def.isRace) this.onEvent?.('start_race', def);
+    this.onNotify?.(`MISI DIMULAI · ${def.title}`, def.steps[0].label);
   }
 
   startNextSuggested() {
+    if (this.lastFailedId) {
+      this.startMission(this.lastFailedId);
+      return;
+    }
+    const nextUnfinished = MISSION_ORDER.find((id) => !this.completedIds.has(id));
+    if (nextUnfinished) {
+      this.startMission(nextUnfinished);
+      return;
+    }
     const id = MISSION_ORDER[this.orderIdx % MISSION_ORDER.length];
     this.orderIdx++;
     this.startMission(id);
@@ -141,23 +184,26 @@ export class MissionSystem {
       return;
     }
     this.beacon.visible = true;
-    this.beacon.position.set(step.x, 0.05, step.z);
+    this.beacon.position.set(step.x, getGroundHeight(step.x, step.z), step.z);
   }
 
   setOutdoorVisible(isOutdoor) {
     this.beacon.visible = isOutdoor && Boolean(this.currentStep);
   }
 
-  update(dt, elapsed, playerPos, isOutdoor) {
+  update(dt, elapsed, playerPos, isOutdoor, rivalInfo = null) {
     if (!this.active || !this.currentStep) return;
 
-    if (this.active.timeLimit > 0) {
+    if (dt > 0 && this.active.timeLimit > 0) {
       this.timeLeft -= dt;
       if (this.timeLeft <= 0) {
-        const failedTitle = this.active.title;
+        const failed = this.active;
+        this.lastFailedId = failed.id;
         this.active = null;
         this.beacon.visible = false;
-        if (this.onNotify) this.onNotify('WAKTU HABIS', `Misi ${failedTitle} gagal — bicara ke warga untuk ulang.`);
+        this.onEvent?.('unmount_passenger', failed);
+        if (failed.isRace) this.onEvent?.('clear_race', failed);
+        this.onNotify?.('WAKTU HABIS', `Misi ${failed.title} gagal — tekan MISI untuk ulang.`);
         return;
       }
     }
@@ -165,28 +211,45 @@ export class MissionSystem {
     this.beacon.visible = isOutdoor;
     if (!isOutdoor) return;
 
-    // Animate beacon
     this.beacon.rotation.y = elapsed * 1.4;
     const arrow = this.beacon.userData.arrow;
-    if (arrow) arrow.position.y = 5.2 + Math.sin(elapsed * 4.5) * 0.55;
+    if (arrow) arrow.position.y = 5.4 + Math.sin(elapsed * 4.5) * 0.55;
 
     const step = this.currentStep;
     const dist = Math.hypot(playerPos.x - step.x, playerPos.z - step.z);
     if (dist <= step.radius) {
+      if (step.onReach) this.onEvent?.(step.onReach, this.active);
+      if (step.stopBonus) {
+        this.onCashEarned?.(step.stopBonus);
+        this.onNotify?.(`PENUMPANG NAIK · +${formatRp(step.stopBonus)}`, step.label);
+      }
+
       this.stepIdx++;
       if (this.stepIdx >= this.active.steps.length) {
-        const reward = this.active.reward;
-        const title = this.active.title;
-        this.completedCount++;
+        const finished = this.active;
+        let reward = finished.reward;
+        let titleNote = `${finished.title} tuntas!`;
+        if (finished.isRace && rivalInfo && rivalInfo.rivalFinishedFirst) {
+          reward = Math.round(finished.reward * 0.4);
+          titleNote = `Finis ke-2! Tetap dapat ${formatRp(reward)}.`;
+        }
+        this.completedIds.add(finished.id);
         this.active = null;
         this.beacon.visible = false;
-        if (this.sound) this.sound.playMissionComplete();
-        if (this.onCashEarned) this.onCashEarned(reward);
-        if (this.onNotify) this.onNotify(`MISI SELESAI · +$${reward}`, `${title} berhasil dituntaskan!`);
+        this.onEvent?.('unmount_passenger', finished);
+        if (finished.isRace) this.onEvent?.('clear_race', finished);
+        this.sound?.playMissionComplete();
+        this.onCashEarned?.(reward);
+        this.onCompleteMission?.(finished.id, reward);
+        if (finished.id === 'antar_ikan') {
+          this.onNotify?.(`PASAR RAKYAT SELAMAT! · +${formatRp(reward)}`, 'Festival warga sukses, pengembang mundur!');
+        } else {
+          this.onNotify?.(`MISI SELESAI · +${formatRp(reward)}`, titleNote);
+        }
       } else {
-        if (this.sound) this.sound.playCash();
+        this.sound?.playCash();
         this.syncBeacon();
-        if (this.onNotify) this.onNotify(this.active.title, this.currentStep.label);
+        this.onNotify?.(this.active.title, this.currentStep.label);
       }
     }
   }

@@ -1,64 +1,106 @@
 import * as THREE from 'three';
-import { CharacterRig } from '../engine/CharacterRig.js';
+import { CharacterAnimator } from '../engine/CharacterAnimator.js';
 import { getGroundHeight } from '../world/TerrainHeight.js';
+import { formatRp, REPAIR_PRICE } from '../config/Economy.js';
 
+// 6 Named Story Characters across Costa Bay Indonesia
 const NAMED_NPCS = [
   {
-    id: 'viktor',
-    name: 'Viktor',
-    role: 'Mekanik Sunset Villas',
-    charKey: 'char_beach',
-    x: -55, z: 71.5, yaw: 0.4, stationary: true,
-    missionOffer: 'coastal_race',
-    greeting: 'Hei, Palma GT di depan rumahmu sudah siap tancap gas. Mau uji kecepatan di Palma Boulevard?',
-    quickReplies: ['Tantang Balap Pesisir ($600)', 'Ada mobil keren di mana?', 'Tips cari uang cepat'],
+    id: 'jaka',
+    name: 'Bang Jaka',
+    role: 'Mekanik Bengkel Melati',
+    modelKey: 'farmer',
+    fallbackKey: 'char_player',
+    x: -63.5, z: 47.5, yaw: 0.4, stationary: true, hasKain: false,
+    greeting: 'Selamat pulang merantau! Motor Bebek 125 di depan Rumah Kontrakan siap dipakai. Kalau lecet atau butuh servis, bawa ke bengkelku.',
+    options: [
+      { label: 'Servis Kendaraan (' + formatRp(REPAIR_PRICE) + ')', action: { type: 'repair_car' } },
+      { label: 'Ambil Misi Ojek Penumpang (Rp200.000)', action: { type: 'start_mission', id: 'ojek_penumpang' } },
+      { label: 'Cerita tentang Kampung Melati', action: { type: 'info', text: 'Kampung Melati tenang dan ramah. Di sebelah timur ada Masjid Al-Ikhlas — zona aman, kendaraan tidak boleh masuk ke halaman.' } },
+    ],
   },
   {
-    id: 'elena',
-    name: 'Elena',
-    role: 'Fotografer Pantai',
-    charKey: 'char_woman',
-    x: -6, z: 92.2, yaw: Math.PI, stationary: true,
-    missionOffer: 'beach_taxi',
-    greeting: 'Cahaya golden hour di Pantai Palma sore ini gila indahnya. Bisa antar aku ke Downtown Tower?',
-    quickReplies: ['Ayo, aku antar ke Downtown ($550)', 'Tempat terbaik di Costa Bay?', 'Halo Elena!'],
+    id: 'maya',
+    name: 'Maya',
+    role: 'Pemilik Warkop Palma',
+    modelKey: 'shopkeeper',
+    fallbackKey: 'char_woman',
+    x: -4.2, z: 68.5, yaw: -0.3, stationary: true, hasKain: false,
+    greeting: 'Mampir dulu di Warkop Palma! Angin Pantai Palma sore ini enak sekali. Kopi tubruk cuma Rp5.000 buat tambah tenaga!',
+    options: [
+      { label: 'Beli Kopi Tubruk (Rp5.000)', action: { type: 'buy_food', itemId: 'kopi' } },
+      { label: 'Beli Es Kelapa Muda (Rp10.000)', action: { type: 'buy_food', itemId: 'es_kelapa' } },
+      { label: 'Narik Angkot Keliling Halte (Rp250.000)', action: { type: 'start_mission', id: 'narik_angkot' } },
+    ],
   },
   {
-    id: 'dario',
-    name: 'Dario',
-    role: 'Koordinator Kurir',
-    charKey: 'char_suit',
-    x: 6, z: 16.5, yaw: -0.5, stationary: true,
-    missionOffer: 'coffee_express',
-    greeting: 'Central Plaza lagi ramai banget hari ini. Café Palma butuh kurir cepat buat antar pesanan ke Marina.',
-    quickReplies: ['Ambil Misi Kopi Ekspres ($350)', 'Ada berapa bangunan bisa dimasuki?', 'Kabar kota hari ini?'],
+    id: 'bu_sri',
+    name: 'Bu Sri',
+    role: 'Penjual Pecel Lele Alun-Alun',
+    modelKey: 'villager_woman',
+    fallbackKey: 'char_woman',
+    x: -6.2, z: 6.5, yaw: 0.6, stationary: true, hasKain: true,
+    greeting: 'Alhamdulillah warung ramai terus. Tapi ada pengembang licik mau menggusur Pasar Rakyat & Alun-Alun! Tolong bantu antar pesanan pecel lele dulu ya, Nak.',
+    options: [
+      { label: 'Antar Pecel Lele (Rp150.000)', action: { type: 'start_mission', id: 'antar_pecel_lele' } },
+      { label: 'Makan Pecel Lele (Rp20.000)', action: { type: 'buy_food', itemId: 'pecel_lele' } },
+      { label: 'Cerita soal pengembang licik', action: { type: 'info', text: 'Mereka ingin menutup Pasar Rakyat untuk gedung beton. Pak Darto dan Kapten Bahar lagi siapkan festival warga supaya alun-alun tetap hidup!' } },
+    ],
   },
   {
-    id: 'nadia',
-    name: 'Nadia',
-    role: 'Manajer Marina',
-    charKey: 'char_formal',
-    x: 52, z: 72.5, yaw: -0.2, stationary: true,
-    missionOffer: 'city_tour',
-    greeting: 'Selamat datang di Marina Strip! Kalau baru tiba di Costa Bay, coba kunjungi semua lokasi utama kota ini.',
-    quickReplies: ['Mulai Misi Tur Kota ($400)', 'Info tentang Marina Strip', 'Sampai jumpa'],
+    id: 'pak_darto',
+    name: 'Pak Darto',
+    role: 'Ketua Pasar Rakyat',
+    modelKey: 'villager_man',
+    fallbackKey: 'char_suit',
+    x: 2.5, z: -6.2, yaw: 0.0, stationary: true, hasKain: true,
+    greeting: 'Kita harus buktikan Pasar Rakyat Alun-Alun tetap dicintai warga Costa Bay! Kalau pasokan ikan dari Pelabuhan Bahari masuk tepat waktu, festival rakyat pasti sukses.',
+    options: [
+      { label: 'Antar Ikan Festival (Rp500.000)', action: { type: 'start_mission', id: 'antar_ikan' } },
+      { label: 'Makan Bakso Hangat (Rp18.000)', action: { type: 'buy_food', itemId: 'bakso' } },
+      { label: 'Status perjuangan pasar', action: { type: 'info', text: 'Bantu Bu Sri, Maya, Rara, dan Kapten Bahar menyelesaikan misi warga. Makin ramai kota, pengembang tak berani menggusur!' } },
+    ],
+  },
+  {
+    id: 'rara',
+    name: 'Rara',
+    role: 'Fotografer Pantai Palma',
+    modelKey: 'civil_servant_woman',
+    fallbackKey: 'char_woman',
+    x: 11.5, z: 92.2, yaw: Math.PI, stationary: true, hasKain: false,
+    greeting: 'Cahaya sore di Pantai Palma luar biasa! Teman-teman pembalap lagi bikin Balap Pesisir persahabatan buat menggalang dana Pasar Rakyat.',
+    options: [
+      { label: 'Ikut Balap Pantai vs AI (Rp400.000)', action: { type: 'start_mission', id: 'balap_pantai' } },
+      { label: 'Info spot foto Nusantara', action: { type: 'info', text: 'Coba mampir ke Taman Nusantara di barat tengah — ada Joglo, Rumah Gadang, Tongkonan, dan Stupa Borobudur.' } },
+    ],
+  },
+  {
+    id: 'kapten_bahar',
+    name: 'Kapten Bahar',
+    role: 'Nakhoda Pelabuhan Bahari',
+    modelKey: 'farmer',
+    fallbackKey: 'char_suit',
+    x: 52.5, z: 68.5, yaw: -0.4, stationary: true, hasKain: false,
+    greeting: 'Ombak tenang hari ini! Tangkapan ikan segar sudah siap di dermaga buat festival Pasar Rakyat Pak Darto. Bawa Pikap Bahari di sebelah sana!',
+    options: [
+      { label: 'Antar Ikan ke Pasar Rakyat (Rp500.000)', action: { type: 'start_mission', id: 'antar_ikan' } },
+      { label: 'Info Pelabuhan Bahari', action: { type: 'info', text: 'Kapal kayu nelayan merapat setiap pagi dan sore. Hasil laut Costa Bay jadi penopang utama warung kuliner di Alun-Alun.' } },
+    ],
   },
 ];
 
-// Sidewalk patrol loops for ambient living pedestrians
 const PATROL_LOOPS = [
-  [[-75, 75], [-37, 75], [-37, 37], [-75, 37]],
-  [[-19, 75], [19, 75], [19, 37], [-19, 37]],
-  [[37, 75], [75, 75], [75, 37], [37, 37]],
-  [[-19, 19], [19, 19], [19, -19], [-19, -19]],
-  [[-75, 19], [-37, 19], [-37, -19], [-75, -19]],
-  [[37, 19], [75, 19], [75, -19], [37, -19]],
-  [[-80, 93], [80, 93]],
+  [[-73, 74], [-38, 74], [-38, 52], [-73, 52]],
+  [[-19, 75], [19, 75], [19, 44], [-19, 44]],
+  [[38, 75], [74, 75], [74, 48], [38, 48]],
+  [[-18, 18], [18, 18], [18, -18], [-18, -18]],
+  [[-73, 18], [-38, 18], [-38, -18], [-73, -18]],
 ];
 
 /**
- * Living animated pedestrians + contextual AI NPC dialogue system.
- * Works 100% out-of-the-box with zero API keys, with optional custom LLM hook.
+ * Indonesian Citizens & Explicit-Action AI Dialogue System.
+ * Uses THREE.AnimationMixer with SkeletonUtils.clone for asia-3d-assets characters,
+ * enforces cloth/kain walk-only safety, and caps visible animated mixers to <=10 on Seimbang.
  */
 export class NpcAiSystem {
   constructor(scene, assets) {
@@ -68,46 +110,83 @@ export class NpcAiSystem {
     this.scene.add(this.root);
 
     this.npcs = [];
-    this.memory = new Map();
     this.activeTalkNpc = null;
+    this.passengerNpc = null;
+    this.maxAnimatedNpcs = 10;
+  }
+
+  setQuality(preset) {
+    this.maxAnimatedNpcs = preset === 'ultra' ? 18 : preset === 'balanced' ? 10 : 5;
   }
 
   spawnAll() {
-    // 1. Named interactive citizens with subtle overhead diamond marker
     for (const def of NAMED_NPCS) {
-      const npc = this.createNpcMesh(def.charKey, def.x, def.z, def.yaw, true);
+      const npc = this.createNpc(def.modelKey, def.fallbackKey, def.x, def.z, def.yaw, true, def.hasKain);
       Object.assign(npc, def);
       this.npcs.push(npc);
     }
 
-    // 2. Ambient sidewalk walkers (12 lively pedestrians!)
-    const walkerKeys = ['char_woman', 'char_beach', 'char_formal', 'char_suit', 'char_player'];
-    const names = ['Bima', 'Sinta', 'Leo', 'Tania', 'Rafael', 'Kira', 'Marco', 'Lina', 'Juno', 'Sari', 'Hugo', 'Mila'];
-    const roles = ['Warga Costa Bay', 'Turis Pantai', 'Pekerja Kantoran', 'Seniman Jalanan', 'Peselancar', 'Pengusaha Muda'];
-
-    for (let i = 0; i < 12; i++) {
+    // 8 Ambient citizens (respectful everyday activities)
+    const ambientPool = [
+      { key: 'ojol_rider', name: 'Bima', role: 'Pengemudi Ojol', hasKain: false },
+      { key: 'shopkeeper', name: 'Sinta', role: 'Warga Costa Bay', hasKain: false },
+      { key: 'civil_servant_woman', name: 'Tania', role: 'Pegawai Kota', hasKain: false },
+      { key: 'farmer', name: 'Joko', role: 'Warga Kampung', hasKain: false },
+      { key: 'villager_man', name: 'Hendra', role: 'Warga Melati', hasKain: true },
+      { key: 'villager_woman', name: 'Dewi', role: 'Pedagang Bunga', hasKain: true },
+    ];
+    for (let i = 0; i < 6; i++) {
+      const def = ambientPool[i % ambientPool.length];
       const loop = PATROL_LOOPS[i % PATROL_LOOPS.length];
-      const startIdx = i % loop.length;
-      const [sx, sz] = loop[startIdx];
-      const key = walkerKeys[i % walkerKeys.length];
-      const npc = this.createNpcMesh(key, sx, sz, 0, false);
-      npc.id = `walker_${i}`;
-      npc.name = names[i];
-      npc.role = roles[i % roles.length];
+      const [sx, sz] = loop[i % loop.length];
+      const npc = this.createNpc(def.key, 'char_player', sx, sz, 0, false, def.hasKain);
+      npc.id = `warga_${i}`;
+      npc.name = def.name;
+      npc.role = def.role;
+      npc.hasKain = def.hasKain;
       npc.stationary = false;
       npc.loop = loop;
-      npc.wpIdx = (startIdx + 1) % loop.length;
-      npc.walkSpeed = 1.65 + (i % 4) * 0.28;
-      npc.greeting = `Halo! Sore yang cerah di Costa Bay, ya? Mau jalan-jalan atau cari misi?`;
-      npc.quickReplies = ['Ada misi cepat di sekitar sini?', 'Kabar suasana kota?', 'Lanjut jalan ya!'];
+      npc.wpIdx = (i + 1) % loop.length;
+      // Cloth/kain characters strictly walk <= 2.0 m/s
+      npc.walkSpeed = def.hasKain ? 1.55 : 1.75 + (i % 3) * 0.2;
+      npc.greeting = 'Sore yang cerah di Costa Bay! Sudah coba mampir ke kuliner Alun-Alun atau Pantai Palma?';
+      npc.options = [
+        { label: 'Ada info menarik?', action: { type: 'info', text: 'Di sore sampai malam (16:00–02:00), Tenda Pecel Lele Bu Sri buka di Alun-Alun. Ramai banget!' } },
+        { label: 'Sampai jumpa!', action: { type: 'close' } },
+      ];
       this.npcs.push(npc);
     }
   }
 
-  createNpcMesh(charKey, x, z, yaw, isNamed) {
-    const raw = this.assets.cloneSkinned(charKey);
-    const group = this.assets.fitModel(raw, { targetHeight: 1.78 });
-    group.position.set(x, 0.18, z);
+  /**
+   * Swap/upgrade an NPC's visual model once its lazy-loaded GLB finishes downloading!
+   */
+  upgradeLoadedModels() {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.modelKey && n.loadedKey !== n.modelKey && this.assets.has(n.modelKey)) {
+        const old = n.group;
+        const fresh = this.createNpc(n.modelKey, n.fallbackKey, n.x, n.z, n.yaw, n.isNamed, n.hasKain);
+        this.root.remove(old);
+        n.group = fresh.group;
+        n.animator = fresh.animator;
+        n.loadedKey = n.modelKey;
+      }
+    }
+  }
+
+  createNpc(modelKey, fallbackKey, x, z, yaw, isNamed, hasKain = false) {
+    const useKey = this.assets.has(modelKey) ? modelKey : (this.assets.has(fallbackKey) ? fallbackKey : 'ojol_rider');
+    const isAsia = this.assets.isAsia(useKey);
+    const raw = this.assets.cloneSkinned(useKey);
+    const group = isAsia
+      ? this.assets.fitModel(raw, { isAsia: true })
+      : this.assets.fitModel(raw, { targetHeight: 1.76 });
+    const anims = this.assets.getAnimations(useKey);
+    const animator = new CharacterAnimator(raw, anims, { hasKain });
+
+    const y = getGroundHeight(x, z);
+    group.position.set(x, y, z);
     group.rotation.y = yaw;
 
     if (isNamed) {
@@ -123,124 +202,80 @@ export class NpcAiSystem {
     this.root.add(group);
     return {
       group,
-      rig: new CharacterRig(raw),
-      x,
-      z,
-      yaw,
+      animator,
+      loadedKey: useKey,
+      x, z, yaw,
       speed: 0,
       isNamed,
+      hasKain,
+      seated: false,
     };
   }
 
-  findNearestNpc(x, z, extraList = [], maxDist = 4.0) {
+  findNearestNpc(x, z, extraList = [], maxDist = 4.2) {
     let best = null, bestD = maxDist;
     const pool = extraList.length ? extraList : this.npcs;
-    for (const n of pool) {
+    for (let i = 0; i < pool.length; i++) {
+      const n = pool[i];
+      if (n.seated) continue;
       const d = Math.hypot(n.x - x, n.z - z);
-      if (d < bestD) {
-        bestD = d;
-        best = n;
-      }
+      if (d < bestD) { bestD = d; best = n; }
     }
     return best;
   }
 
-  getOpeningDialogue(npc, gameState) {
-    const visited = this.memory.get(npc.id) || 0;
-    this.memory.set(npc.id, visited + 1);
-
-    let text = npc.greeting;
-    if (npc.id === 'maya') {
-      text = gameState.speedBoost > 0
-        ? 'Espresso-nya terasa kan? Kamu kelihatan jauh lebih cepat hari ini! Mau info misi?'
-        : 'Selamat datang di Café Palma! Coba Espresso tropis kami ($25) untuk speed boost, atau ambil rute kurir kopi!';
-    } else if (npc.id === 'rico') {
-      text = `Halo! Saldomu sekarang $${gameState.cash.toLocaleString('en-US')}. Kalau butuh pemasukan cepat, aku punya kontrak kurir VIP ke Palma Hotel ($450).`;
-    } else if (visited > 0 && npc.isNamed) {
-      text = `Ketemu lagi! Saldomu sudah $${gameState.cash.toLocaleString('en-US')} dengan ${gameState.completedCount} misi beres. Butuh info atau tugas baru?`;
-    }
-
-    const replies = npc.quickReplies || (
-      npc.id === 'maya'
-        ? ['Ambil Misi Kopi Ekspres ($350)', 'Tips balap di pantai', 'Terima kasih Maya']
-        : npc.id === 'rico'
-          ? ['Ambil Kontrak Paket VIP ($450)', 'Ada info bisnis lain?', 'Siap bos!']
-          : ['Ada misi cepat?', 'Info kota Costa Bay', 'Sampai nanti']
-    );
-
-    return { text, replies };
+  mountPassenger(vehicle, modelKey = 'civil_servant_woman') {
+    this.unmountPassenger();
+    const useKey = this.assets.has(modelKey) ? modelKey : 'ojol_rider';
+    const raw = this.assets.cloneSkinned(useKey);
+    const group = this.assets.fitModel(raw, { isAsia: true });
+    const animator = new CharacterAnimator(raw, this.assets.getAnimations(useKey), { hasKain: false });
+    const off = vehicle.spec.pillionOffset || [0, 0.24, -0.6];
+    group.position.set(off[0], off[1], off[2]);
+    vehicle.chassisPivot.add(group);
+    animator.update(0.016, { seated: true });
+    this.passengerNpc = { group, animator, parent: vehicle.chassisPivot };
   }
 
-  /**
-   * Smart contextual Indonesian/English AI responder.
-   * Analyzes player intent, references live game state, and triggers missions dynamically.
-   */
-  generateReply(npc, userText, gameState) {
-    const q = (userText || '').toLowerCase();
-    let triggerMission = null;
-    let reply = '';
-
-    if (q.includes('balap') || q.includes('race') || q.includes('kecepatan') || q.includes('600')) {
-      triggerMission = 'coastal_race';
-      reply = 'Mantap! Naik mobil sport atau sedan terdekat, lalu hantam 5 checkpoint sepanjang Palma Boulevard. Hadiah $600 menunggumu!';
-    } else if (q.includes('kopi') || q.includes('ekspres') || q.includes('350')) {
-      triggerMission = 'coffee_express';
-      reply = 'Pesanan kopi hangat sudah dikemas! Antar cepat ke dermaga Marina Strip—ikuti penanda emas di radar. Bayaran $350 cash!';
-    } else if (q.includes('antar') || q.includes('downtown') || q.includes('taksi') || q.includes('550')) {
-      triggerMission = 'beach_taxi';
-      reply = 'Sip, bawa mobil apa saja ke depan Costa Tower di Downtown Utara. Aku tunggu begitu kita sampai—hadiah $550!';
-    } else if (q.includes('vip') || q.includes('paket') || q.includes('kontrak') || q.includes('450')) {
-      triggerMission = 'vip_delivery';
-      reply = 'Kontrak aktif! Bawa paket VIP dari Coastal Market langsung ke lobi Palma Boutique Hotel di tepi pantai. Bayaran $450!';
-    } else if (q.includes('tur') || q.includes('jelajah') || q.includes('400')) {
-      triggerMission = 'city_tour';
-      reply = 'Bagus! Kunjungi Safehouse, Café Palma, dan Coastal Market supaya kamu hafal seluruh Costa Bay. Bonus $400 setelah selesai!';
-    } else if (q.includes('misi') || q.includes('kerja') || q.includes('uang') || q.includes('duit') || q.includes('tugas')) {
-      const offer = npc.missionOffer || (npc.id === 'rico' ? 'vip_delivery' : npc.id === 'maya' ? 'coffee_express' : 'coffee_express');
-      triggerMission = offer;
-      reply = `Pas banget! Kebetulan ada pekerjaan cepat di kota ini. Penanda emas sudah aku tandai di radar bawah-kiri—langsung meluncur!`;
-    } else if (q.includes('mobil') || q.includes('kendaraan') || q.includes('car')) {
-      reply = 'Palma GT parkir di depan Safehouse (Sunset Villas), Solara SUV di depan Palma Hotel, Taksi di Central Plaza, dan kamu juga bisa hentikan mobil lalu lintas mana pun di jalan!';
-    } else if (q.includes('masuk') || q.includes('bangunan') || q.includes('interior') || q.includes('rumah') || q.includes('kafe')) {
-      reply = 'Ada 3 bangunan yang bisa langsung dimasuki: Safehouse (penanda biru di Sunset Villas), Café Palma (penanda emas di pantai), dan Coastal Market (penanda hijau di Central Plaza).';
-    } else if (q.includes('kota') || q.includes('tempat') || q.includes('pantai') || q.includes('kabar') || q.includes('marina')) {
-      reply = `Sekarang kamu di area ${gameState.district}. Sore golden hour di Palma Beachfront selalu jadi spot favorit warga, sementara Downtown Utara ramai mobil lalu lintas.`;
-    } else if (q.includes('halo') || q.includes('hai') || q.includes('hi') || q.includes('siap') || q.includes('terima kasih') || q.includes('sampai')) {
-      reply = `Santai saja di Costa Bay! Saldo kamu sekarang $${gameState.cash.toLocaleString('en-US')}. Kapan pun butuh misi baru atau info kota, sapa saja warga di sini.`;
-    } else {
-      const flavor = [
-        `Menarik juga! Di ${gameState.district}, banyak pengemudi suka memacu Palma GT sepanjang pantai sambil kumpulkan bayaran misi.`,
-        `Kalau soal "${userText.slice(0, 32)}", saran aku coba mampir ke Café Palma atau Coastal Market—selalu ada kontrak cepat berhadiah besar di sana.`,
-        `Sebagai ${npc.role}, aku lihat kamu punya gaya main keren. Sudah coba masuk interior Café Palma atau balapan di Palma Boulevard?`,
-      ];
-      reply = flavor[Math.floor(Math.random() * flavor.length)];
-    }
-
-    return { text: reply, triggerMission };
+  unmountPassenger() {
+    if (!this.passengerNpc) return;
+    this.passengerNpc.parent.remove(this.passengerNpc.group);
+    this.passengerNpc = null;
   }
 
   update(dt, elapsed, playerPos, isTalking, vehicleList = []) {
-    for (const n of this.npcs) {
+    if (this.passengerNpc) {
+      this.passengerNpc.animator.update(dt, { seated: true });
+    }
+
+    // Distance-cull active AnimationMixers to honor Seimbang <= 10 limit
+    let activeMixers = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
       if (n.group.userData.marker) {
         n.group.userData.marker.rotation.y = elapsed * 2.2;
         n.group.userData.marker.position.y = 2.15 + Math.sin(elapsed * 3.0) * 0.08;
       }
 
+      const distToPlayer = playerPos ? Math.hypot(playerPos.x - n.x, playerPos.z - n.z) : 0;
+      const shouldAnimate = distToPlayer < 55 && activeMixers < this.maxAnimatedNpcs;
+
       const talkingHere = isTalking && this.activeTalkNpc === n;
       if (n.stationary || talkingHere) {
-        if (playerPos) {
-          const dx = playerPos.x - n.x, dz = playerPos.z - n.z;
-          if (Math.hypot(dx, dz) < 7) {
-            const targetYaw = Math.atan2(dx, dz);
-            let diff = targetYaw - n.yaw;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            n.yaw += diff * Math.min(1, dt * 5);
-          }
+        if (playerPos && distToPlayer < 8) {
+          const targetYaw = Math.atan2(playerPos.x - n.x, playerPos.z - n.z);
+          let diff = targetYaw - n.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          n.yaw += diff * Math.min(1, dt * 5);
         }
         n.speed = 0;
+        n.group.position.y = getGroundHeight(n.x, n.z);
         n.group.rotation.y = n.yaw;
-        n.rig.update(dt, { speed: 0, talking: talkingHere });
+        if (shouldAnimate || talkingHere) {
+          activeMixers++;
+          n.animator.update(dt, { speed: 0, talking: talkingHere });
+        }
         continue;
       }
 
@@ -251,34 +286,35 @@ export class NpcAiSystem {
       if (dist < 1.2) {
         n.wpIdx = (n.wpIdx + 1) % n.loop.length;
       } else {
-        const playerDist = playerPos ? Math.hypot(playerPos.x - n.x, playerPos.z - n.z) : 99;
-        const spd = playerDist < 2.2 ? 0 : n.walkSpeed;
+        const spd = distToPlayer < 2.2 ? 0 : n.walkSpeed;
         n.speed += (spd - n.speed) * Math.min(1, dt * 6);
         n.x += (dx / dist) * n.speed * dt;
         n.z += (dz / dist) * n.speed * dt;
-        const targetYaw = Math.atan2(dx, dz);
-        let diff = targetYaw - n.yaw;
+        let diff = Math.atan2(dx, dz) - n.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         n.yaw += diff * Math.min(1, dt * 6);
       }
 
-      // Gently push NPCs clear of any vehicle so they never clip onto cars
+      // Avoid clipping vehicles
       for (let vi = 0; vi < vehicleList.length; vi++) {
         const v = vehicleList[vi];
         const vx = n.x - v.x, vz = n.z - v.z;
         const vd = Math.hypot(vx, vz);
-        if (vd > 0.01 && vd < 2.8) {
-          const push = (2.8 - vd) * 0.8;
-          n.x += (vx / vd) * push;
-          n.z += (vz / vd) * push;
+        if (vd > 0.01 && vd < 2.6) {
+          n.x += (vx / vd) * (2.6 - vd) * 0.8;
+          n.z += (vz / vd) * (2.6 - vd) * 0.8;
         }
       }
 
       const movedDist = Math.hypot(n.x - prevX, n.z - prevZ);
       n.group.position.set(n.x, getGroundHeight(n.x, n.z), n.z);
       n.group.rotation.y = n.yaw;
-      n.rig.update(dt, { speed: n.speed, maxSpeed: 4.5, movedDist });
+
+      if (shouldAnimate) {
+        activeMixers++;
+        n.animator.update(dt, { speed: n.speed, maxSpeed: n.hasKain ? 2.2 : 4.5, movedDist });
+      }
     }
   }
 }

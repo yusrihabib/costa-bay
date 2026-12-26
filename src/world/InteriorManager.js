@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { CharacterRig } from '../engine/CharacterRig.js';
+import { CharacterAnimator } from '../engine/CharacterAnimator.js';
+import { formatRp, FOOD_ITEMS } from '../config/Economy.js';
 
 /**
- * Manages 3 enterable, richly furnished 3D interior rooms built from Quaternius CC0 models:
- * - safehouse (Sunset Villas)
- * - cafe (Café Palma)
- * - market (Coastal Market)
+ * Indonesian enterable 3D interiors with accurate furniture colliders:
+ * - safehouse (Rumah Kontrakan Kampung Melati — istirahat & garasi)
+ * - cafe (Warkop Palma — Kopi Tubruk Rp5.000, Es Kelapa Rp10.000, Maya)
+ * - market (Pasar Rakyat Alun-Alun — Pak Darto, kuliner & cerita)
  */
 export class InteriorManager {
   constructor(scene, assets) {
@@ -18,7 +19,7 @@ export class InteriorManager {
 
     this.builtRooms = new Map();
     this.returnInfo = null;
-    this.indoorRigs = [];
+    this.indoorAnimators = [];
   }
 
   get isInside() {
@@ -28,15 +29,12 @@ export class InteriorManager {
   async enter(doorInfo, onReady) {
     await this.assets.loadInteriors();
     this.returnInfo = doorInfo;
-
     if (!this.builtRooms.has(doorInfo.id)) {
       this.builtRooms.set(doorInfo.id, this.buildRoom(doorInfo.id));
     }
-
     for (const [id, r] of this.builtRooms.entries()) {
       r.group.visible = id === doorInfo.id;
     }
-
     this.activeRoom = this.builtRooms.get(doorInfo.id);
     this.root.visible = true;
     if (onReady) onReady(this.activeRoom);
@@ -50,8 +48,10 @@ export class InteriorManager {
   }
 
   placeProp(group, key, x, z, { targetHeight = null, scale = 1, rotY = 0, y = 0, colliders = null, solid = false } = {}) {
+    if (!this.assets.has(key)) return null;
     const raw = this.assets.cloneStatic(key);
-    const fitted = this.assets.fitModel(raw, { targetHeight, scale, rotY });
+    const isAsia = this.assets.isAsia(key);
+    const fitted = this.assets.fitModel(raw, { targetHeight, scale, rotY, isAsia });
     fitted.position.set(x, y, z);
     group.add(fitted);
     if (solid && colliders) {
@@ -68,7 +68,6 @@ export class InteriorManager {
   }
 
   createRoomShell(group, { w, d, h, floorColor, wallColor, accentColor }) {
-    // Floor
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
       new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.78 })
@@ -77,10 +76,9 @@ export class InteriorManager {
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Ceiling
     const ceil = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshStandardMaterial({ color: 0xf6efe6, roughness: 0.9 })
+      new THREE.MeshStandardMaterial({ color: 0xf6efe6, roughness: 0.92 })
     );
     ceil.rotation.x = Math.PI / 2;
     ceil.position.y = h;
@@ -89,38 +87,31 @@ export class InteriorManager {
     const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.85 });
     const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.82 });
 
-    // Back wall (accent)
     const back = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.35), accentMat);
     back.position.set(0, h / 2, -d / 2);
     back.receiveShadow = true;
     group.add(back);
 
-    // Front wall (with doorway visual)
     const front = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.35), wallMat);
     front.position.set(0, h / 2, d / 2);
     group.add(front);
 
-    // Left & right walls
     const left = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, d), wallMat);
     left.position.set(-w / 2, h / 2, 0);
-    left.receiveShadow = true;
     group.add(left);
 
     const right = new THREE.Mesh(new THREE.BoxGeometry(0.35, h, d), wallMat);
     right.position.set(w / 2, h / 2, 0);
-    right.receiveShadow = true;
     group.add(right);
 
-    // Sunlit tropical window glow on left wall
     const win = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.2, 2.0),
+      new THREE.PlaneGeometry(4.0, 1.9),
       new THREE.MeshBasicMaterial({ color: 0xffe4b8 })
     );
     win.rotation.y = Math.PI / 2;
     win.position.set(-w / 2 + 0.2, 2.5, -0.5);
     group.add(win);
 
-    // Door frame on front wall
     const doorFrame = new THREE.Mesh(
       new THREE.BoxGeometry(1.9, 2.6, 0.42),
       new THREE.MeshStandardMaterial({ color: 0x6b4b32, roughness: 0.7 })
@@ -128,16 +119,10 @@ export class InteriorManager {
     doorFrame.position.set(0, 1.3, d / 2 - 0.02);
     group.add(doorFrame);
 
-    // Warm indoor lights
-    const mainLight = new THREE.PointLight(0xffe6bf, 32, 22, 1.5);
+    const mainLight = new THREE.PointLight(0xffe6bf, 36, 22, 1.4);
     mainLight.position.set(0, h - 0.7, 0);
     group.add(mainLight);
 
-    const accentLight = new THREE.PointLight(0xffc98b, 16, 14, 1.6);
-    accentLight.position.set(-w * 0.28, 2.6, -d * 0.22);
-    group.add(accentLight);
-
-    // Glowing exit ring right in front of door
     const exitBeacon = new THREE.Mesh(
       new THREE.TorusGeometry(0.85, 0.07, 10, 24),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
@@ -147,14 +132,16 @@ export class InteriorManager {
     group.add(exitBeacon);
   }
 
-  addIndoorNpc(group, charKey, x, z, rotY, npcMeta) {
-    const raw = this.assets.cloneSkinned(charKey);
-    const model = this.assets.fitModel(raw, { targetHeight: 1.78, rotY });
+  addIndoorNpc(group, key, x, z, rotY, meta) {
+    const useKey = this.assets.has(key) ? key : 'ojol_rider';
+    const raw = this.assets.cloneSkinned(useKey);
+    const isAsia = this.assets.isAsia(useKey);
+    const model = this.assets.fitModel(raw, { isAsia, rotY, targetHeight: isAsia ? null : 1.76 });
     model.position.set(x, 0, z);
     group.add(model);
-    const rig = new CharacterRig(raw);
-    this.indoorRigs.push(rig);
-    return { ...npcMeta, x, z, mesh: model, rig };
+    const animator = new CharacterAnimator(raw, this.assets.getAnimations(useKey), { hasKain: Boolean(meta.hasKain) });
+    this.indoorAnimators.push(animator);
+    return { ...meta, x, z, mesh: model, animator };
   }
 
   buildRoom(id) {
@@ -166,44 +153,34 @@ export class InteriorManager {
 
     if (id === 'safehouse') {
       const w = 12, d = 10, h = 4.4;
-      this.createRoomShell(group, { w, d, h, floorColor: 0xc89b6e, wallColor: 0xf4eadc, accentColor: 0xe6d4bc });
+      this.createRoomShell(group, { w, d, h, floorColor: 0xc9ab88, wallColor: 0xf4eadc, accentColor: 0xdfcdb4 });
 
       this.placeProp(group, 'int_carpet', -1.8, -0.3, { scale: 0.45, y: 0.03 });
       this.placeProp(group, 'int_couch', -2.8, -2.5, { targetHeight: 1.15, rotY: 0.15, colliders, solid: true });
-      this.placeProp(group, 'int_table_round', -1.8, -0.3, { targetHeight: 0.72, colliders, solid: true });
-      this.placeProp(group, 'int_lamp', -1.8, -0.3, { targetHeight: 0.52, y: 0.72 });
-      this.placeProp(group, 'int_bed', 3.4, -2.6, { targetHeight: 1.05, rotY: 0, colliders, solid: true });
+      this.placeProp(group, 'wooden_table', -1.8, -0.3, { colliders, solid: true });
+      this.placeProp(group, 'int_lamp', -1.8, -0.3, { targetHeight: 0.52, y: 0.75 });
+      this.placeProp(group, 'int_bed', 3.4, -2.6, { targetHeight: 1.05, colliders, solid: true });
       this.placeProp(group, 'int_bookshelf', 5.2, 0.5, { targetHeight: 2.25, rotY: -Math.PI / 2, colliders, solid: true });
       this.placeProp(group, 'int_fridge', -5.0, 2.2, { targetHeight: 2.1, rotY: Math.PI / 2, colliders, solid: true });
       this.placeProp(group, 'int_plant_1', -4.9, -3.9, { targetHeight: 1.55, colliders, solid: true });
-      this.placeProp(group, 'int_plant_2', 4.9, 3.6, { targetHeight: 1.35, colliders, solid: true });
-      this.placeProp(group, 'int_chair_1', 1.2, 1.4, { targetHeight: 1.0, rotY: -0.6, colliders, solid: true });
+      this.placeProp(group, 'wooden_chair', 1.2, 1.4, { rotY: -0.6, colliders, solid: true });
 
-      interactables.push({
-        id: 'rest_bed',
-        label: 'ISTIRAHAT (PULIHKAN STAMINA)',
-        x: 2.4,
-        z: -1.4,
-        radius: 2.2,
-        action: 'heal',
-      });
+      interactables.push({ id: 'rest_bed', label: 'ISTIRAHAT', x: 2.4, z: -1.4, radius: 2.2, action: 'heal' });
+      interactables.push({ id: 'open_garage', label: 'GARASI', x: -3.2, z: 2.6, radius: 2.2, action: 'garage' });
 
       return {
         id,
-        name: 'SAFEHOUSE · SUNSET VILLAS',
+        name: 'RUMAH KONTRAKAN · MELATI',
         bounds: { minX: -w / 2 + 0.8, maxX: w / 2 - 0.8, minZ: -d / 2 + 0.9, maxZ: d / 2 - 0.8 },
         spawn: { x: 0, z: d / 2 - 2.3, yaw: Math.PI },
         exit: { x: 0, z: d / 2 - 1.25 },
-        interactables,
-        indoorNpcs,
-        colliders,
-        group,
+        interactables, indoorNpcs, colliders, group,
       };
     }
 
     if (id === 'cafe') {
       const w = 13, d = 11, h = 4.5;
-      this.createRoomShell(group, { w, d, h, floorColor: 0xd8be9e, wallColor: 0xfaefe1, accentColor: 0xd98a5f });
+      this.createRoomShell(group, { w, d, h, floorColor: 0xd8be9e, wallColor: 0xfaefe1, accentColor: 0xc97b4c });
 
       this.placeProp(group, 'int_cabinet', -2.4, -4.1, { targetHeight: 1.0, colliders, solid: true });
       this.placeProp(group, 'int_cabinet', -0.4, -4.1, { targetHeight: 1.0, colliders, solid: true });
@@ -211,93 +188,77 @@ export class InteriorManager {
       this.placeProp(group, 'int_fridge', 4.2, -4.1, { targetHeight: 2.1, colliders, solid: true });
       this.placeProp(group, 'int_lamp', -0.4, -4.0, { targetHeight: 0.45, y: 1.0 });
 
-      this.placeProp(group, 'int_table_round', -3.6, 0.2, { targetHeight: 0.82, colliders, solid: true });
-      this.placeProp(group, 'int_chair_1', -4.7, 0.2, { targetHeight: 0.95, rotY: Math.PI / 2, colliders, solid: true });
-      this.placeProp(group, 'int_chair_1', -2.5, 0.2, { targetHeight: 0.95, rotY: -Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'wooden_table', -3.6, 0.2, { colliders, solid: true });
+      this.placeProp(group, 'plastic_chair', -4.7, 0.2, { rotY: Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'plastic_chair', -2.5, 0.2, { rotY: -Math.PI / 2, colliders, solid: true });
 
-      this.placeProp(group, 'int_table_large', 3.4, 0.8, { targetHeight: 0.84, colliders, solid: true });
-      this.placeProp(group, 'int_chair_2', 2.0, 0.8, { targetHeight: 0.98, rotY: Math.PI / 2, colliders, solid: true });
-      this.placeProp(group, 'int_chair_2', 4.8, 0.8, { targetHeight: 0.98, rotY: -Math.PI / 2, colliders, solid: true });
-
-      this.placeProp(group, 'int_plant_1', -5.4, -4.2, { targetHeight: 1.75, colliders, solid: true });
-      this.placeProp(group, 'int_plant_2', 5.4, 3.8, { targetHeight: 1.55, colliders, solid: true });
+      this.placeProp(group, 'wooden_table', 3.4, 0.8, { colliders, solid: true });
+      this.placeProp(group, 'wooden_chair', 2.2, 0.8, { rotY: Math.PI / 2, colliders, solid: true });
+      this.placeProp(group, 'wooden_chair', 4.6, 0.8, { rotY: -Math.PI / 2, colliders, solid: true });
       this.placeProp(group, 'int_carpet', 0, 0.8, { scale: 0.45, y: 0.03 });
 
-      indoorNpcs.push(this.addIndoorNpc(group, 'char_woman', -1.2, -2.7, 0, {
+      indoorNpcs.push(this.addIndoorNpc(group, 'shopkeeper', -1.2, -2.7, 0, {
         id: 'maya',
         name: 'Maya',
-        role: 'Barista Café Palma',
-        personality: 'ramah, tahu semua gosip balap pantai dan rute cepat di Costa Bay',
+        role: 'Pemilik Warkop Palma',
+        greeting: 'Selamat datang di dalam Warkop Palma! Mau Kopi Tubruk Rp5.000 atau Es Kelapa Rp10.000?',
+        options: [
+          { label: `Beli Kopi Tubruk (${formatRp(FOOD_ITEMS.kopi.price)})`, action: { type: 'buy_food', itemId: 'kopi' } },
+          { label: `Beli Es Kelapa (${formatRp(FOOD_ITEMS.es_kelapa.price)})`, action: { type: 'buy_food', itemId: 'es_kelapa' } },
+          { label: 'Narik Angkot (Rp250.000)', action: { type: 'start_mission', id: 'narik_angkot' } },
+        ],
       }));
 
-      interactables.push({
-        id: 'buy_coffee',
-        label: 'BELI ESPRESSO (Rp5.000 · SPEED BOOST)',
-        x: 0.8,
-        z: -2.6,
-        radius: 2.2,
-        action: 'coffee',
-      });
+      interactables.push({ id: 'buy_coffee', label: 'KOPI (Rp5rb)', x: 0.8, z: -2.6, radius: 2.2, action: 'coffee' });
 
       return {
         id,
-        name: 'CAFÉ PALMA · BEACHFRONT',
+        name: 'WARKOP PALMA · PANTAI',
         bounds: { minX: -w / 2 + 0.8, maxX: w / 2 - 0.8, minZ: -d / 2 + 1.8, maxZ: d / 2 - 0.8 },
         spawn: { x: 0, z: d / 2 - 2.4, yaw: Math.PI },
         exit: { x: 0, z: d / 2 - 1.25 },
-        interactables,
-        indoorNpcs,
-        colliders,
-        group,
+        interactables, indoorNpcs, colliders, group,
       };
     }
 
+    // Pasar Rakyat
     const w = 13, d = 11, h = 4.6;
-    this.createRoomShell(group, { w, d, h, floorColor: 0xd9d5cc, wallColor: 0xf3f5f7, accentColor: 0x3b8f7a });
+    this.createRoomShell(group, { w, d, h, floorColor: 0xd8d3c8, wallColor: 0xf3f5f7, accentColor: 0x2f7e6c });
 
     this.placeProp(group, 'int_bookshelf', -4.8, -2.5, { targetHeight: 2.3, rotY: Math.PI / 2, colliders, solid: true });
-    this.placeProp(group, 'int_bookshelf', -4.8, 1.2, { targetHeight: 2.3, rotY: Math.PI / 2, colliders, solid: true });
     this.placeProp(group, 'int_fridge', 4.9, -2.8, { targetHeight: 2.2, rotY: -Math.PI / 2, colliders, solid: true });
-    this.placeProp(group, 'int_fridge', 4.9, 0.2, { targetHeight: 2.2, rotY: -Math.PI / 2, colliders, solid: true });
-    this.placeProp(group, 'int_cabinet', -0.8, -3.9, { targetHeight: 1.0, colliders, solid: true });
-    this.placeProp(group, 'int_cabinet', 1.2, -3.9, { targetHeight: 1.0, colliders, solid: true });
-    this.placeProp(group, 'int_table_large', 0, 0.2, { targetHeight: 0.85, colliders, solid: true });
-    this.placeProp(group, 'int_plant_2', -5.2, 4.1, { targetHeight: 1.5, colliders, solid: true });
-    this.placeProp(group, 'int_plant_1', 5.1, 4.0, { targetHeight: 1.6, colliders, solid: true });
+    this.placeProp(group, 'goods_sack', -4.2, 2.0, { colliders, solid: true });
+    this.placeProp(group, 'wooden_crate', 4.2, 2.0, { colliders, solid: true });
+    this.placeProp(group, 'wooden_table', 0, 0.2, { colliders, solid: true });
 
-    indoorNpcs.push(this.addIndoorNpc(group, 'char_suit', 0.4, -2.5, 0, {
-      id: 'rico',
-      name: 'Rico',
-      role: 'Manajer Coastal Market',
-      personality: 'tegas tapi dermawan, sering butuh kurir cepat keliling Costa Bay dengan bayaran tinggi',
+    indoorNpcs.push(this.addIndoorNpc(group, 'villager_man', 0.4, -2.5, 0, {
+      id: 'pak_darto',
+      name: 'Pak Darto',
+      role: 'Ketua Pasar Rakyat',
+      hasKain: true,
+      greeting: 'Terima kasih sudah mampir! Bantu kami membuktikan Pasar Rakyat Costa Bay tetap ramai agar tidak digusur pengembang.',
+      options: [
+        { label: 'Antar Ikan Festival (Rp500.000)', action: { type: 'start_mission', id: 'antar_ikan' } },
+        { label: `Makan Bakso (${formatRp(FOOD_ITEMS.bakso.price)})`, action: { type: 'buy_food', itemId: 'bakso' } },
+      ],
     }));
 
-    interactables.push({
-      id: 'market_contract',
-      label: 'AMBIL KONTRAK KURIR',
-      x: -1.8,
-      z: -2.4,
-      radius: 2.2,
-      action: 'mission_vip',
-    });
+    interactables.push({ id: 'market_contract', label: 'MISI PASAR', x: -1.8, z: -2.4, radius: 2.2, action: 'mission_fish' });
 
     return {
       id,
-      name: 'COASTAL MARKET · PLAZA',
+      name: 'PASAR RAKYAT · ALUN-ALUN',
       bounds: { minX: -w / 2 + 0.8, maxX: w / 2 - 0.8, minZ: -d / 2 + 1.8, maxZ: d / 2 - 0.8 },
       spawn: { x: 0, z: d / 2 - 2.4, yaw: Math.PI },
       exit: { x: 0, z: d / 2 - 1.25 },
-      interactables,
-      indoorNpcs,
-      colliders,
-      group,
+      interactables, indoorNpcs, colliders, group,
     };
   }
 
   update(dt) {
     if (!this.activeRoom) return;
-    for (const rig of this.indoorRigs) {
-      rig.update(dt, { speed: 0, talking: true });
+    for (let i = 0; i < this.indoorAnimators.length; i++) {
+      this.indoorAnimators[i].update(dt, { speed: 0, talking: true });
     }
   }
 }

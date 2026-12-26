@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AssetManager } from './engine/AssetManager.js';
-import { CharacterRig } from './engine/CharacterRig.js';
+import { CharacterAnimator } from './engine/CharacterAnimator.js';
 import { SkyAndLighting } from './engine/SkyAndLighting.js';
 import { SoundEngine } from './engine/SoundEngine.js';
 import { VehicleEffects } from './engine/VehicleEffects.js';
@@ -11,6 +11,8 @@ import { VehicleSystem } from './gameplay/VehicleSystem.js';
 import { NpcAiSystem } from './gameplay/NpcAiSystem.js';
 import { MissionSystem } from './gameplay/MissionSystem.js';
 import { HudController } from './ui/HudController.js';
+import { FOOD_ITEMS, REPAIR_PRICE, STARTING_CASH, formatRp } from './config/Economy.js';
+import { createDefaultSave, loadSave, writeSave, clearSave } from './gameplay/SaveSystem.js';
 
 // Pre-allocated scratch vectors (zero allocations inside RAF loop)
 const _camFocus = new THREE.Vector3();
@@ -37,55 +39,95 @@ async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 1600);
 
-  // Core systems
   const assets = new AssetManager();
   const sound = new SoundEngine();
   const sky = new SkyAndLighting(scene, renderer);
 
+  // Core startup download (strictly <= 12 MB!)
   await assets.loadCore((p, key) => {
     loadFill.style.width = `${Math.round(p * 100)}%`;
-    loadText.textContent = `Memuat aset ${key.replace('_', ' ')} (${Math.round(p * 100)}%)`;
+    loadText.textContent = `Memuat ${key.replace(/_/g, ' ')} (${Math.round(p * 100)}%)`;
   });
 
-  const city = new CityBuilder(scene, assets, sky);
-  const world = city.build();
   const effects = new VehicleEffects(scene);
+  const city = new CityBuilder(scene, assets, sky, effects);
+  const world = city.build();
   const interiors = new InteriorManager(scene, assets);
-  const vehicles = new VehicleSystem(scene, assets, world.colliders, effects, world.speedBumps);
+  const vehicles = new VehicleSystem(scene, assets, world.colliders, effects, world.speedBumps, world.safeZones);
   vehicles.spawnAll();
   const npcs = new NpcAiSystem(scene, assets);
   npcs.spawnAll();
   const missions = new MissionSystem(scene, sound);
 
-  const playerRaw = assets.cloneSkinned('char_player');
-  const playerMesh = assets.fitModel(playerRaw, { targetHeight: 1.8 });
-  const playerRig = new CharacterRig(playerRaw);
+  // Player character: ojol_rider (native 1:1m, full AnimationMixer with idle/walk/run/talk/sit!)
+  const playerKey = assets.has('ojol_rider') ? 'ojol_rider' : 'char_player';
+  const playerRaw = assets.cloneSkinned(playerKey);
+  const playerMesh = assets.isAsia(playerKey)
+    ? assets.fitModel(playerRaw, { isAsia: true })
+    : assets.fitModel(playerRaw, { targetHeight: 1.78 });
+  const playerAnimator = new CharacterAnimator(playerRaw, assets.getAnimations(playerKey), { hasKain: false });
   scene.add(playerMesh);
 
-  const startX = -58, startZ = 73.5;
+  const savedData = loadSave();
   const state = {
-    x: startX,
-    y: getGroundHeight(startX, startZ, world.speedBumps),
-    z: startZ,
+    x: -54,
+    y: getGroundHeight(-54, 70),
+    z: 70,
     vy: 0,
-    yaw: 0.3,
+    yaw: 0.4,
     speed: 0,
     airborne: false,
-    cash: 250000,
+    cash: STARTING_CASH,
     hp: 100,
     stamina: 100,
     speedBoost: 0,
-    district: 'SUNSET VILLAS',
+    ownedVehicles: [],
+    totalEarned: 0,
+    district: 'KAMPUNG MELATI',
     qualityMode: 'auto',
     activeQuality: isMobile ? 'balanced' : 'ultra',
     isTransitioning: false,
+    started: false,
   };
   sky.setQuality(state.activeQuality);
+  npcs.setQuality(state.activeQuality);
+
+  let currentActions = [];
+  let lastSavedTime = 0;
+
+  function applySaveToState(data) {
+    state.cash = data.cash ?? STARTING_CASH;
+    state.hp = data.hp ?? 100;
+    state.stamina = data.stamina ?? 100;
+    state.x = data.x ?? -54;
+    state.z = data.z ?? 70;
+    state.y = getGroundHeight(state.x, state.z, world.speedBumps);
+    state.yaw = data.yaw ?? 0.4;
+    state.ownedVehicles = Array.isArray(data.ownedVehicles) ? [...data.ownedVehicles] : [];
+    state.totalEarned = data.totalEarned || 0;
+    missions.completedIds = new Set(Array.isArray(data.completedMissions) ? data.completedMissions : []);
+    if (typeof data.timeOfDay === 'number') sky.setTimeOfDay(data.timeOfDay);
+  }
+
+  function persistSave() {
+    writeSave({
+      cash: state.cash,
+      hp: state.hp,
+      stamina: state.stamina,
+      x: interiors.isInside ? -62 : state.x,
+      z: interiors.isInside ? 70 : state.z,
+      yaw: state.yaw,
+      timeOfDay: sky.timeOfDay,
+      completedMissions: [...missions.completedIds],
+      ownedVehicles: state.ownedVehicles,
+      totalEarned: state.totalEarned,
+    });
+  }
 
   const camState = {
-    yaw: Math.PI + 0.3,
-    pitch: 0.26,
-    dist: 6.2,
+    yaw: Math.PI + 0.4,
+    pitch: 0.25,
+    dist: 6.0,
     pos: new THREE.Vector3(state.x, 4, state.z + 7),
     lookAt: new THREE.Vector3(state.x, 1.5, state.z),
     manualTimer: 0,
@@ -108,23 +150,98 @@ async function boot() {
     camera.lookAt(camState.lookAt);
   }
 
-  let currentContextAction = null;
+  function buyFoodItem(itemId) {
+    const item = FOOD_ITEMS[itemId];
+    if (!item) return;
+    if (state.cash < item.price) {
+      hud.showToast('UANG KURANG', `Butuh ${formatRp(item.price)} untuk ${item.name}.`);
+      return;
+    }
+    state.cash -= item.price;
+    state.hp = Math.min(100, state.hp + item.hp);
+    state.stamina = Math.min(100, state.stamina + item.stamina);
+    if (item.speedBoostSec > 0) state.speedBoost = Math.max(state.speedBoost, item.speedBoostSec);
+    sound.playCash();
+    persistSave();
+    hud.showToast(`${item.name.toUpperCase()} · -${formatRp(item.price)}`, item.desc);
+  }
+
+  function repairNearestVehicle() {
+    const target = vehicles.playerVehicle || vehicles.findNearestVehicle(state.x, state.z, 10.0);
+    if (!target) {
+      hud.showToast('TIDAK ADA KENDARAAN', 'Bawa kendaraan ke dekat Bengkel atau SPBU.');
+      return;
+    }
+    if (target.health >= 99) {
+      hud.showToast('KENDARAAN PRIMA', `${target.name} sudah 100% mulus.`);
+      return;
+    }
+    if (state.cash < REPAIR_PRICE) {
+      hud.showToast('UANG KURANG', `Butuh ${formatRp(REPAIR_PRICE)} untuk servis.`);
+      return;
+    }
+    state.cash -= REPAIR_PRICE;
+    target.health = 100;
+    sound.playCash();
+    persistSave();
+    hud.showToast(`SERVIS SELESAI · -${formatRp(REPAIR_PRICE)}`, `${target.name} kembali prima!`);
+  }
 
   vehicles.onImpact = (v, impact) => {
-    if (v === vehicles.playerVehicle && impact > 9.5) {
-      const dmg = Math.min(22, Math.round((impact - 8) * 1.1));
+    if (v === vehicles.playerVehicle && impact > 9.0) {
+      const dmg = Math.min(20, Math.round((impact - 7.5) * 1.1));
       state.hp = Math.max(0, state.hp - dmg);
       sound.playTone(95, 0.16, 0.08, 'sawtooth');
+      if (state.hp <= 0) {
+        // Gentle respawn at Rumah Kontrakan (no frustrating hard-lock)
+        if (vehicles.playerVehicle) {
+          vehicles.exitVehicle();
+          attachPlayerToWorld();
+        }
+        state.hp = 100;
+        state.stamina = 100;
+        state.x = -54; state.z = 70;
+        state.y = getGroundHeight(state.x, state.z, world.speedBumps);
+        snapCameraImmediate();
+        hud.showToast('DIRAWAT DI KAMPUNG MELATI', 'HP dipulihkan. Hati-hati berkendara!');
+      }
     }
   };
 
+  function attachPlayerToWorld() {
+    if (playerMesh.parent !== scene) scene.add(playerMesh);
+    playerMesh.visible = true;
+    playerMesh.position.set(state.x, state.y, state.z);
+    playerMesh.rotation.set(0, state.yaw, 0);
+  }
+
+  function attachPlayerToBike(bike) {
+    const off = bike.spec.seatOffset || [0, 0.22, -0.18];
+    bike.chassisPivot.add(playerMesh);
+    playerMesh.position.set(off[0], off[1], off[2]);
+    playerMesh.rotation.set(0, 0, 0);
+    playerMesh.visible = true;
+    playerAnimator.update(0.016, { seated: true });
+  }
+
   const hud = new HudController({
     onFirstGesture: () => sound.unlock(),
+    onStartGame: (useSave) => {
+      if (useSave && savedData) applySaveToState(savedData);
+      else {
+        clearSave();
+        applySaveToState(createDefaultSave());
+      }
+      state.started = true;
+      hud.hideTitleScreen();
+      snapCameraImmediate();
+      hud.showToast('SELAMAT DATANG DI COSTA BAY', 'Motor Bebek 125 siap dipakai di depan Rumah Kontrakan!');
+      // Lazy-load secondary districts & characters smoothly after start
+      lazyLoadWorld();
+    },
     onHorn: () => sound.playHorn(),
     onLights: () => vehicles.toggleHeadlights(),
-    onPauseChange: (isPaused) => {
-      if (isPaused) sound.updateEngine(false, 0);
-    },
+    onPauseChange: (isPaused) => { if (isPaused) sound.updateEngine(false, 0); },
     onToggleMute: () => {
       sound.setMuted(!sound.muted);
       return sound.muted;
@@ -134,73 +251,97 @@ async function boot() {
       const target = mode === 'auto' ? (isMobile ? 'balanced' : 'ultra') : mode;
       state.activeQuality = target;
       sky.setQuality(target);
-      hud.showToast('KUALITAS VISUAL', `Mode ${mode.toUpperCase()} diterapkan`);
+      npcs.setQuality(target);
+      hud.showToast('KUALITAS VISUAL', `Mode ${target.toUpperCase()} diterapkan`);
     },
     onTimeJump: (hour) => {
       sky.setTimeOfDay(hour);
       hud.showToast('WAKTU DIUBAH', `Jam kota: ${sky.getClockString()}`);
     },
     onQuickMission: () => {
-      if (state.isTransitioning) return;
-      if (!missions.active) missions.startNextSuggested();
+      if (!state.isTransitioning && !missions.active) missions.startNextSuggested();
     },
-    onDialogueReply: (txt) => {
-      const npc = npcs.activeTalkNpc;
-      if (!npc) return;
-      const res = npcs.generateReply(npc, txt, {
-        cash: state.cash,
-        completedCount: missions.completedCount,
-        district: state.district,
-        speedBoost: state.speedBoost,
-      });
-      hud.updateDialogueText(res.text);
-      if (res.triggerMission) {
-        missions.startMission(res.triggerMission);
+    onDialogueAction: (action) => {
+      if (!action) return;
+      if (action.type === 'close') {
+        hud.closeDialogue();
+      } else if (action.type === 'info') {
+        hud.updateDialogueText(action.text);
+      } else if (action.type === 'start_mission') {
+        hud.closeDialogue();
+        missions.startMission(action.id);
+      } else if (action.type === 'buy_food') {
+        buyFoodItem(action.itemId);
+      } else if (action.type === 'repair_car') {
+        repairNearestVehicle();
+        hud.closeDialogue();
       }
     },
-    onDialogueClose: () => {
-      npcs.activeTalkNpc = null;
-    },
-    onAction: () => handleContextAction(),
+    onDialogueClose: () => { npcs.activeTalkNpc = null; },
+    onAction: (slotIdx = 0) => handleContextAction(slotIdx),
   });
 
   missions.onNotify = (title, sub) => hud.showToast(title, sub);
   missions.onCashEarned = (amt) => {
     state.cash += amt;
+    state.totalEarned += amt;
+  };
+  missions.onCompleteMission = () => persistSave();
+  missions.onEvent = (ev, mission) => {
+    if (ev === 'mount_passenger') {
+      if (vehicles.playerVehicle) npcs.mountPassenger(vehicles.playerVehicle, 'civil_servant_woman');
+      else hud.showToast('TIP OJEK', 'Naik motor agar penumpang bisa ikut dibonceng!');
+    } else if (ev === 'unmount_passenger') {
+      npcs.unmountPassenger();
+    } else if (ev === 'start_race') {
+      vehicles.spawnRivalForRace(mission.steps);
+    } else if (ev === 'clear_race') {
+      vehicles.clearRival();
+    }
   };
 
-  async function handleContextAction() {
-    if (state.isTransitioning) return;
+  async function lazyLoadWorld() {
+    await assets.loadDistrict('alun_alun');
+    city.populateDistrict('alun_alun');
+    await assets.loadDistrict('npcs_lite');
+    npcs.upgradeLoadedModels();
+    await assets.loadDistrict('nusantara');
+    city.populateDistrict('nusantara');
+    await assets.loadDistrict('extras_vehicles');
+    city.populateDistrict('extras_vehicles');
+    await assets.loadDistrict('npcs_kain');
+    npcs.upgradeLoadedModels();
+  }
 
-    if (hud.dialogueOpen) {
-      hud.closeDialogue();
-      return;
-    }
+  async function handleContextAction(slotIdx = 0) {
+    if (state.isTransitioning || hud.titleOpen || hud.mapOpen) return;
+    if (hud.dialogueOpen) { hud.closeDialogue(); return; }
 
+    // Driving -> Exit on RIGHT side
     if (vehicles.playerVehicle) {
       const out = vehicles.exitVehicle();
       if (out) {
-        state.x = out.x;
-        state.z = out.z;
+        state.x = out.x; state.z = out.z;
         state.y = getGroundHeight(state.x, state.z, world.speedBumps);
-        state.yaw = out.yaw;
-        state.vy = 0;
-        playerMesh.visible = true;
+        state.yaw = out.yaw; state.vy = 0;
+        attachPlayerToWorld();
         hud.setDrivingMode(false);
         sound.playDoor();
       }
       return;
     }
 
-    if (!currentContextAction) return;
-    const act = currentContextAction;
+    const act = currentActions[slotIdx] || currentActions[0];
+    if (!act) return;
 
     if (act.kind === 'car') {
-      vehicles.enterVehicle(act.target);
-      playerMesh.visible = false;
-      hud.setDrivingMode(true, act.target.name);
+      const car = act.target;
+      vehicles.enterVehicle(car);
+      if (car.spec.isBike) attachPlayerToBike(car);
+      else playerMesh.visible = false;
+      hud.setDrivingMode(true, car.name);
       sound.playDoor();
-      hud.showToast(act.target.name.toUpperCase(), 'Gunakan GAS, REM, TARIK (rem tangan), dan setir');
+      hud.showToast(car.name.toUpperCase(), car.spec.isBike ? 'Motor siap! Miring otomatis saat belok.' : 'Gunakan GAS, REM, TARIK (rem tangan), dan setir.');
       return;
     }
 
@@ -218,8 +359,7 @@ async function boot() {
             sky.setIndoorMode(false);
             missions.setOutdoorVisible(true);
             if (ret) {
-              state.x = ret.returnX;
-              state.z = ret.returnZ;
+              state.x = ret.returnX; state.z = ret.returnZ;
               state.y = getGroundHeight(state.x, state.z, world.speedBumps);
               state.yaw = ret.returnYaw;
               camState.yaw = ret.returnYaw + Math.PI;
@@ -235,9 +375,7 @@ async function boot() {
               effects.setVisible(false);
               sky.setIndoorMode(true);
               missions.setOutdoorVisible(false);
-              state.x = room.spawn.x;
-              state.z = room.spawn.z;
-              state.y = 0;
+              state.x = room.spawn.x; state.z = room.spawn.z; state.y = 0;
               state.yaw = room.spawn.yaw;
               camState.yaw = room.spawn.yaw + Math.PI;
               camState.dist = 4.2;
@@ -261,35 +399,45 @@ async function boot() {
     }
 
     if (act.kind === 'npc') {
-      npcs.activeTalkNpc = act.target;
-      const open = npcs.getOpeningDialogue(act.target, {
-        cash: state.cash,
-        completedCount: missions.completedCount,
-        district: state.district,
-        speedBoost: state.speedBoost,
-      });
-      hud.openDialogue(act.target, open.text, open.replies);
+      const npc = act.target;
+      npcs.activeTalkNpc = npc;
+      hud.openDialogue(npc, npc.greeting, npc.options || [{ label: 'Tutup', action: { type: 'close' } }]);
+      return;
+    }
+
+    if (act.kind === 'service') {
+      const s = act.target;
+      if (s.kind === 'food') buyFoodItem(s.foodId);
+      else if (s.kind === 'repair') repairNearestVehicle();
       return;
     }
 
     if (act.kind === 'prop') {
       if (act.target.action === 'heal') {
-        state.hp = 100;
-        state.stamina = 100;
-        sound.playCash();
-        hud.showToast('STAMINA PENUH', 'Energi & kesehatan dipulihkan.');
-      } else if (act.target.action === 'coffee') {
-        if (state.cash >= 5000) {
-          state.cash -= 5000;
-          state.speedBoost = 60;
-          state.stamina = 100;
+        state.hp = 100; state.stamina = 100;
+        sound.playCash(); persistSave();
+        hud.showToast('STAMINA PENUH', 'Beristirahat di Rumah Kontrakan.');
+      } else if (act.target.action === 'garage') {
+        hud.openGarage(state.cash, state.ownedVehicles, async (vehDef, owned) => {
+          if (!owned) {
+            if (state.cash < vehDef.price) {
+              hud.showToast('UANG KURANG', `Butuh ${formatRp(vehDef.price)} untuk ${vehDef.name}.`);
+              return;
+            }
+            state.cash -= vehDef.price;
+            state.ownedVehicles.push(vehDef.id);
+            persistSave();
+          }
+          await assets.loadDistrict('extras_vehicles');
+          await assets.loadKey(vehDef.modelKey);
+          const spawned = vehicles.spawnOwnedVehicle(vehDef.modelKey, -56, 74.5, Math.PI / 2);
           sound.playCash();
-          hud.showToast('KOPI PANAS · -Rp5.000', 'Kecepatan lari meningkat selama 60 detik!');
-        } else {
-          hud.showToast('UANG KURANG', 'Butuh Rp5.000 untuk membeli Kopi.');
-        }
-      } else if (act.target.action === 'mission_vip') {
-        missions.startMission('vip_delivery');
+          hud.showToast(vehDef.name.toUpperCase(), spawned ? 'Sudah terparkir di depan Rumah Kontrakan!' : 'Kendaraan siap dipakai.');
+        });
+      } else if (act.target.action === 'coffee') {
+        buyFoodItem('kopi');
+      } else if (act.target.action === 'mission_fish') {
+        missions.startMission('antar_ikan');
       }
     }
   }
@@ -320,88 +468,71 @@ async function boot() {
       let z = Math.max(b.minZ, Math.min(b.maxZ, nz));
       if (interiors.activeRoom.colliders) {
         const res = resolveAABB(x, z, r, interiors.activeRoom.colliders);
-        x = res.x;
-        z = res.z;
+        x = res.x; z = res.z;
       }
       return { x, z };
     }
 
     let x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, nx));
     let z = Math.max(-WORLD_LIMIT, Math.min(109.5, nz));
-
-    // Buildings
     const bRes = resolveAABB(x, z, r, world.colliders);
-    x = bRes.x;
-    z = bRes.z;
+    x = bRes.x; z = bRes.z;
 
-    // Street / utility poles
-    if (world.poleColliders) {
-      for (let i = 0; i < world.poleColliders.length; i++) {
-        const p = world.poleColliders[i];
-        const dx = x - p.x, dz = z - p.z;
-        const minD = r + p.r;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.001 && d < minD) {
-          x += (dx / d) * (minD - d);
-          z += (dz / d) * (minD - d);
-        }
-      }
+    for (let i = 0; i < world.poleColliders.length; i++) {
+      const p = world.poleColliders[i];
+      const dx = x - p.x, dz = z - p.z;
+      const minD = r + p.r;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < minD) { x += (dx / d) * (minD - d); z += (dz / d) * (minD - d); }
     }
-
-    // Parked / moving vehicles
     for (let i = 0; i < vehicles.vehicles.length; i++) {
       const v = vehicles.vehicles[i];
       const dx = x - v.x, dz = z - v.z;
       const minD = r + v.radius * 0.78;
       const d = Math.hypot(dx, dz);
-      if (d > 0.001 && d < minD) {
-        x += (dx / d) * (minD - d);
-        z += (dz / d) * (minD - d);
-      }
+      if (d > 0.001 && d < minD) { x += (dx / d) * (minD - d); z += (dz / d) * (minD - d); }
     }
-
     return { x, z };
   }
 
-  function detectContextAction() {
-    if (vehicles.playerVehicle || state.isTransitioning) return null;
+  /**
+   * Returns up to 2 nearest contextual actions (Door, Vehicle, NPC, Food/Repair Service).
+   */
+  function detectContextActions() {
+    if (vehicles.playerVehicle || state.isTransitioning) return [];
+    const list = [];
 
     if (interiors.isInside) {
       const room = interiors.activeRoom;
-      if (Math.hypot(state.x - room.exit.x, state.z - room.exit.z) < 2.2) {
-        return { kind: 'door', isExit: true, shortLabel: 'KELUAR' };
+      if (Math.hypot(state.x - room.exit.x, state.z - room.exit.z) < 2.3) {
+        list.push({ kind: 'door', isExit: true, shortLabel: 'KELUAR', dist: Math.hypot(state.x - room.exit.x, state.z - room.exit.z) });
       }
-      const nearIndoorNpc = npcs.findNearestNpc(state.x, state.z, room.indoorNpcs, 3.0);
-      if (nearIndoorNpc) {
-        return { kind: 'npc', target: nearIndoorNpc, shortLabel: 'BICARA' };
-      }
+      const nearNpc = npcs.findNearestNpc(state.x, state.z, room.indoorNpcs, 3.0);
+      if (nearNpc) list.push({ kind: 'npc', target: nearNpc, shortLabel: 'BICARA', dist: Math.hypot(state.x - nearNpc.x, state.z - nearNpc.z) });
       for (const it of room.interactables) {
-        if (Math.hypot(state.x - it.x, state.z - it.z) < it.radius) {
-          return { kind: 'prop', target: it, shortLabel: 'PAKAI' };
-        }
+        const d = Math.hypot(state.x - it.x, state.z - it.z);
+        if (d < it.radius) list.push({ kind: 'prop', target: it, shortLabel: it.label, dist: d });
       }
-      return null;
+      return list.sort((a, b) => a.dist - b.dist).slice(0, 2);
     }
 
     for (const d of world.doors) {
-      if (Math.hypot(state.x - d.x, state.z - d.z) < 2.8) {
-        return { kind: 'door', isExit: false, target: d, shortLabel: 'MASUK' };
-      }
+      const dist = Math.hypot(state.x - d.x, state.z - d.z);
+      if (dist < 2.9) list.push({ kind: 'door', isExit: false, target: d, shortLabel: 'MASUK', dist });
     }
     const nearCar = vehicles.findNearestVehicle(state.x, state.z, 4.4);
-    if (nearCar) {
-      return { kind: 'car', target: nearCar, shortLabel: 'SETIR' };
+    if (nearCar) list.push({ kind: 'car', target: nearCar, shortLabel: nearCar.spec.isBike ? 'NAIK' : 'SETIR', dist: Math.hypot(state.x - nearCar.x, state.z - nearCar.z) });
+
+    const nearNpc = npcs.findNearestNpc(state.x, state.z, [], 3.8);
+    if (nearNpc) list.push({ kind: 'npc', target: nearNpc, shortLabel: 'BICARA', dist: Math.hypot(state.x - nearNpc.x, state.z - nearNpc.z) });
+
+    for (const s of world.serviceZones) {
+      const dist = Math.hypot(state.x - s.x, state.z - s.z);
+      if (dist < s.r) list.push({ kind: 'service', target: s, shortLabel: s.kind === 'repair' ? 'SERVIS' : 'BELI', dist });
     }
-    const nearNpc = npcs.findNearestNpc(state.x, state.z, [], 3.6);
-    if (nearNpc) {
-      return { kind: 'npc', target: nearNpc, shortLabel: 'BICARA' };
-    }
-    return null;
+    return list.sort((a, b) => a.dist - b.dist).slice(0, 2);
   }
 
-  /**
-   * Step-march camera line-of-sight against building AABBs to prevent clipping inside walls.
-   */
   function clipCameraToWorld(origin, target) {
     if (interiors.isInside) {
       const b = interiors.activeRoom.bounds;
@@ -411,13 +542,10 @@ async function boot() {
       return;
     }
     const steps = 8;
-    const dx = target.x - origin.x;
-    const dy = target.y - origin.y;
-    const dz = target.z - origin.z;
+    const dx = target.x - origin.x, dy = target.y - origin.y, dz = target.z - origin.z;
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
-      const sx = origin.x + dx * t;
-      const sz = origin.z + dz * t;
+      const sx = origin.x + dx * t, sz = origin.z + dz * t;
       for (let i = 0; i < world.colliders.length; i++) {
         const c = world.colliders[i];
         if (sx > c.minX - 0.25 && sx < c.maxX + 0.25 && sz > c.minZ - 0.25 && sz < c.maxZ + 0.25) {
@@ -435,22 +563,22 @@ async function boot() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    hud.syncRadarHiDPI();
   });
 
-  // Expose lightweight performance inspection hook
   window.__COSTA_STATS = () => ({
     drawCalls: renderer.info.render.calls,
     triangles: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries,
     quality: state.activeQuality,
+    timeOfDay: +sky.timeOfDay.toFixed(2),
     player: { x: +state.x.toFixed(2), y: +state.y.toFixed(2), z: +state.z.toFixed(2) },
-    isInside: interiors.isInside,
-    isDriving: Boolean(vehicles.playerVehicle),
   });
 
   loadScreen.classList.add('done');
-  setTimeout(() => loadScreen.remove(), 500);
-  hud.showToast('SELAMAT DATANG DI COSTA BAY', 'Dekati Palma GT untuk menyetir atau ketuk MISI');
+  setTimeout(() => loadScreen.remove(), 450);
+  hud.showTitleScreen(Boolean(savedData));
+  snapCameraImmediate();
 
   let fpsFrames = 0, fpsAccum = 0, currentFps = 60, lowFpsStreak = 0;
   let lastTime = performance.now();
@@ -461,36 +589,46 @@ async function boot() {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
-    if (hud.paused) {
+    if (hud.paused || hud.mapOpen) {
       sound.updateEngine(false, 0);
+      hud.updateStats({
+        cash: state.cash, district: state.district, hp: state.hp, stamina: state.stamina,
+        speedKmh: 0, fps: currentFps,
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        preset: state.activeQuality,
+        clock: sky.getClockString(),
+      });
       return;
     }
-    elapsed += dt;
 
+    elapsed += dt;
     fpsFrames++;
     fpsAccum += dt;
     if (fpsAccum >= 1.0) {
       currentFps = Math.round(fpsFrames / fpsAccum);
       fpsFrames = 0;
       fpsAccum = 0;
-      if (state.qualityMode === 'auto') {
-        if (currentFps < 30) {
+      if (state.qualityMode === 'auto' && state.started) {
+        if (currentFps < 28) {
           lowFpsStreak++;
           if (lowFpsStreak >= 2 && state.activeQuality === 'ultra') {
-            state.activeQuality = 'balanced';
-            sky.setQuality('balanced');
+            state.activeQuality = 'balanced'; sky.setQuality('balanced'); npcs.setQuality('balanced');
           } else if (lowFpsStreak >= 4 && state.activeQuality === 'balanced') {
-            state.activeQuality = 'battery';
-            sky.setQuality('battery');
+            state.activeQuality = 'battery'; sky.setQuality('battery'); npcs.setQuality('battery');
           }
-        } else {
-          lowFpsStreak = 0;
-        }
+        } else lowFpsStreak = 0;
       }
     }
 
+    // Auto-save every 15 seconds while playing
+    if (state.started && elapsed - lastSavedTime > 15) {
+      lastSavedTime = elapsed;
+      persistSave();
+    }
+
     const input = hud.pollInputs();
-    if (!hud.dialogueOpen && (Math.abs(input.dYaw) > 0.0001 || Math.abs(input.dPitch) > 0.0001)) {
+    if (!hud.titleOpen && !hud.dialogueOpen && (Math.abs(input.dYaw) > 0.0001 || Math.abs(input.dPitch) > 0.0001)) {
       camState.yaw += input.dYaw;
       camState.pitch = Math.max(0.06, Math.min(1.05, camState.pitch + input.dPitch));
       camState.manualTimer = 1.8;
@@ -499,31 +637,26 @@ async function boot() {
     }
 
     if (state.speedBoost > 0) state.speedBoost = Math.max(0, state.speedBoost - dt);
-
     const isDriving = Boolean(vehicles.playerVehicle);
     const groundY = interiors.isInside ? 0 : getGroundHeight(state.x, state.z, world.speedBumps);
 
-    if (hud.dialogueOpen) {
-      // Traffic & pedestrians keep living while chatting!
-      if (!interiors.isInside) {
-        vehicles.update(dt, _noControls, state, sound);
-      }
+    if (hud.titleOpen) {
+      // Gentle scenic idle preview orbit behind Title screen
+      camState.yaw += dt * 0.14;
+      vehicles.update(dt, _noControls, null, sound);
+    } else if (hud.dialogueOpen) {
+      if (!interiors.isInside) vehicles.update(dt, _noControls, state, sound);
       sound.updateEngine(false, 0);
+      playerAnimator.update(dt, { speed: 0, talking: true });
     } else if (isDriving) {
       vehicles.update(dt, input, null, sound);
       const pv = vehicles.playerVehicle;
-      state.x = pv.x;
-      state.y = pv.y;
-      state.z = pv.z;
-      state.yaw = pv.yaw;
+      state.x = pv.x; state.y = pv.y; state.z = pv.z; state.yaw = pv.yaw;
       state.speed = Math.abs(pv.speed);
+      if (pv.spec.isBike) playerAnimator.update(dt, { seated: true });
     } else {
-      // On-foot movement: Walk 2.2, Jog 4.5, Sprint 7.5 m/s
-      const fwdX = -Math.sin(camState.yaw);
-      const fwdZ = -Math.cos(camState.yaw);
-      const rightX = Math.cos(camState.yaw);
-      const rightZ = -Math.sin(camState.yaw);
-
+      const fwdX = -Math.sin(camState.yaw), fwdZ = -Math.cos(camState.yaw);
+      const rightX = Math.cos(camState.yaw), rightZ = -Math.sin(camState.yaw);
       const wx = rightX * input.moveX + fwdX * (-input.moveY);
       const wz = rightZ * input.moveX + fwdZ * (-input.moveY);
       const mag = Math.min(1, Math.hypot(wx, wz));
@@ -536,82 +669,71 @@ async function boot() {
       if (canSprint) state.stamina = Math.max(0, state.stamina - dt * 18);
       else state.stamina = Math.min(100, state.stamina + dt * 14);
 
-      const targetSpeed = mag * maxSpd;
-      state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 12);
+      state.speed += (mag * maxSpd - state.speed) * Math.min(1, dt * 12);
 
       const prevX = state.x, prevZ = state.z;
       if (mag > 0.06) {
-        const targetYaw = Math.atan2(wx, wz);
-        let diff = targetYaw - state.yaw;
+        let diff = Math.atan2(wx, wz) - state.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         state.yaw += diff * Math.min(1, dt * 12);
-
-        const nx = state.x + (wx / mag) * state.speed * dt;
-        const nz = state.z + (wz / mag) * state.speed * dt;
-        const resolved = resolveFootCollisions(nx, nz);
-        state.x = resolved.x;
-        state.z = resolved.z;
+        const resolved = resolveFootCollisions(state.x + (wx / mag) * state.speed * dt, state.z + (wz / mag) * state.speed * dt);
+        state.x = resolved.x; state.z = resolved.z;
       }
 
       const movedDist = Math.hypot(state.x - prevX, state.z - prevZ);
-
-      // Jump & Gravity grounded on terrainHeight
-      if (input.jump && !state.airborne) {
-        state.vy = 7.2;
-        state.airborne = true;
-      }
+      if (input.jump && !state.airborne) { state.vy = 7.2; state.airborne = true; }
       state.vy -= 21.0 * dt;
       state.y += state.vy * dt;
-      if (state.y <= groundY) {
-        state.y = groundY;
-        state.vy = 0;
-        state.airborne = false;
-      }
+      if (state.y <= groundY) { state.y = groundY; state.vy = 0; state.airborne = false; }
 
       playerMesh.position.set(state.x, state.y, state.z);
       playerMesh.rotation.y = state.yaw;
-      playerRig.update(dt, {
-        speed: movedDist / dt,
-        maxSpeed: 7.5,
-        movedDist,
-        airborne: state.airborne,
-      });
+      playerAnimator.update(dt, { speed: movedDist / dt, maxSpeed: 7.5, movedDist, airborne: state.airborne });
       sound.updateFootsteps(dt, state.speed, state.airborne);
 
-      if (!interiors.isInside) {
-        vehicles.update(dt, _noControls, state, sound);
-      }
+      if (!interiors.isInside) vehicles.update(dt, _noControls, state, sound);
     }
 
     if (interiors.isInside) {
       interiors.update(dt);
       state.district = interiors.activeRoom.name;
     } else {
-      city.update(elapsed);
+      city.update(elapsed, dt, sky.timeOfDay);
       npcs.update(dt, elapsed, state, hud.dialogueOpen, vehicles.vehicles);
       state.district = city.getDistrictAt(state.x, state.z);
       effects.update(dt);
     }
 
-    // Pause mission timer during dialogue, pause, or interior fade transition
-    const timerPaused = hud.dialogueOpen || hud.paused || state.isTransitioning;
-    missions.update(timerPaused ? 0 : dt, elapsed, state, !interiors.isInside);
+    // Pause mission timer during dialogue, pause, fade, or title screen
+    const timerPaused = hud.dialogueOpen || hud.paused || state.isTransitioning || hud.titleOpen;
+    let racePosLabel = '';
+    let rivalInfo = null;
+    if (missions.active && missions.active.isRace && vehicles.rivalVehicle) {
+      const pIdx = missions.stepIdx;
+      const rIdx = vehicles.rivalWpIdx;
+      const pStep = missions.currentStep;
+      const pD = pStep ? Math.hypot(state.x - pStep.x, state.z - pStep.z) : 0;
+      const rStep = missions.active.steps[Math.min(rIdx, missions.active.steps.length - 1)];
+      const rD = rStep ? Math.hypot(vehicles.rivalVehicle.x - rStep.x, vehicles.rivalVehicle.z - rStep.z) : 0;
+      const playerAhead = pIdx > rIdx || (pIdx === rIdx && pD < rD);
+      racePosLabel = playerAhead ? 'Posisi 1/2' : 'Posisi 2/2';
+      rivalInfo = { rivalFinishedFirst: rIdx >= missions.active.steps.length };
+    }
+
+    missions.update(timerPaused ? 0 : dt, elapsed, state, !interiors.isInside, rivalInfo);
     sky.update(dt, elapsed, state);
 
-    // Camera follow with anti-clipping
     if (isDriving && camState.manualTimer <= 0 && Math.abs(vehicles.playerVehicle.speed) > 1.0) {
-      const desiredYaw = vehicles.playerVehicle.yaw + Math.PI;
-      let diff = desiredYaw - camState.yaw;
+      let diff = (vehicles.playerVehicle.yaw + Math.PI) - camState.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       camState.yaw += diff * Math.min(1, dt * 3.8);
     }
 
-    const targetDist = interiors.isInside ? 4.2 : isDriving ? 8.6 + Math.min(2.2, state.speed * 0.08) : 6.0;
+    const targetDist = interiors.isInside ? 4.2 : isDriving ? (vehicles.playerVehicle.spec.isBike ? 5.8 : 8.4) + Math.min(2.0, state.speed * 0.08) : 5.8;
     camState.dist += (targetDist - camState.dist) * Math.min(1, dt * 5);
-
-    const lookY = isDriving ? state.y + 1.5 : state.y + 1.45;
+    const lookY = isDriving ? state.y + 1.45 : state.y + 1.42;
     _camFocus.set(state.x, lookY, state.z);
     _camDesired.set(
       state.x + Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist,
@@ -624,7 +746,6 @@ async function boot() {
     camState.pos.x += (_camDesired.x - camState.pos.x) * camLerp;
     camState.pos.y += (_camDesired.y - camState.pos.y) * camLerp;
     camState.pos.z += (_camDesired.z - camState.pos.z) * camLerp;
-
     camState.lookAt.x += (state.x - camState.lookAt.x) * Math.min(1, dt * 14);
     camState.lookAt.y += (lookY - camState.lookAt.y) * Math.min(1, dt * 14);
     camState.lookAt.z += (state.z - camState.lookAt.z) * Math.min(1, dt * 14);
@@ -632,12 +753,12 @@ async function boot() {
     camera.position.copy(camState.pos);
     camera.lookAt(camState.lookAt);
 
-    currentContextAction = detectContextAction();
-    hud.setContextAction(currentContextAction);
+    currentActions = detectContextActions();
+    hud.setContextActions(currentActions);
 
     const step = missions.currentStep;
     const missionDist = step ? Math.hypot(state.x - step.x, state.z - step.z) : 0;
-    hud.updateMissionBanner(missions.active, step, missionDist, missions.timeLeft);
+    hud.updateMissionBanner(missions.active, step, missionDist, missions.timeLeft, racePosLabel);
     hud.updateStats({
       cash: state.cash,
       district: state.district,
@@ -645,17 +766,16 @@ async function boot() {
       stamina: state.stamina,
       speedKmh: isDriving ? Math.abs(vehicles.playerVehicle.speed) * 3.6 : 0,
       fps: currentFps,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      preset: state.activeQuality,
+      clock: sky.getClockString(),
     });
 
     hud.drawRadar({
-      playerX: state.x,
-      playerZ: state.z,
-      camYaw: camState.yaw,
-      mapBuildings: world.mapBuildings,
-      doors: world.doors,
-      vehicles: vehicles.vehicles,
-      npcs: npcs.npcs,
-      missionStep: step,
+      playerX: state.x, playerZ: state.z, camYaw: camState.yaw,
+      mapBuildings: world.mapBuildings, pois: world.pois,
+      vehicles: vehicles.vehicles, missionStep: step,
       isInside: interiors.isInside,
     });
 
