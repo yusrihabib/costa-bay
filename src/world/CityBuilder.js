@@ -96,9 +96,10 @@ function createSidewalkTexture() {
 }
 
 export class CityBuilder {
-  constructor(scene, assets) {
+  constructor(scene, assets, sky = null) {
     this.scene = scene;
     this.assets = assets;
+    this.sky = sky;
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
@@ -552,17 +553,19 @@ export class CityBuilder {
       bushes.push({ x: tx + 1.5, y: 0.24, z: tz - 0.8, rotY: tz, scale: 0.85 });
     }
 
-    // Streetlights lining the avenues
+    // Streetlights lining the avenues (with lightweight sprite halos for night!)
     for (const rx of ROAD_COORDS) {
       for (const z of [-66, -46, -10, 10, 46, 66]) {
         lights.push({ x: rx + 7.4, y: 0.18, z, rotY: -Math.PI / 2, scale: 1.0 });
         this.poleColliders.push({ x: rx + 7.4, z, r: 0.36 });
+        if (this.sky) this.sky.addLampHalo(rx + 6.4, 5.9, z, 4.4, 0xffd288);
       }
     }
     for (const rz of ROAD_COORDS) {
       for (const x of [-66, -46, -10, 10, 46, 66]) {
         lights.push({ x, y: 0.18, z: rz + 7.4, rotY: 0, scale: 1.0 });
         this.poleColliders.push({ x, z: rz + 7.4, r: 0.36 });
+        if (this.sky) this.sky.addLampHalo(x, 5.9, rz + 6.4, 4.4, 0xffd288);
       }
     }
 

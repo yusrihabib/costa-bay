@@ -263,6 +263,15 @@ export class HudController {
       });
     });
 
+    document.querySelectorAll('[data-time]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const h = Number(btn.getAttribute('data-time'));
+        document.querySelectorAll('[data-time]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.cb.onTimeJump?.(h);
+      });
+    });
+
     this.el.dialogClose.addEventListener('click', () => this.closeDialogue());
     const sendChat = () => {
       const txt = this.el.dialogInput.value.trim();

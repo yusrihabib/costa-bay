@@ -47,7 +47,7 @@ async function boot() {
     loadText.textContent = `Memuat aset ${key.replace('_', ' ')} (${Math.round(p * 100)}%)`;
   });
 
-  const city = new CityBuilder(scene, assets);
+  const city = new CityBuilder(scene, assets, sky);
   const world = city.build();
   const effects = new VehicleEffects(scene);
   const interiors = new InteriorManager(scene, assets);
@@ -135,6 +135,10 @@ async function boot() {
       state.activeQuality = target;
       sky.setQuality(target);
       hud.showToast('KUALITAS VISUAL', `Mode ${mode.toUpperCase()} diterapkan`);
+    },
+    onTimeJump: (hour) => {
+      sky.setTimeOfDay(hour);
+      hud.showToast('WAKTU DIUBAH', `Jam kota: ${sky.getClockString()}`);
     },
     onQuickMission: () => {
       if (state.isTransitioning) return;

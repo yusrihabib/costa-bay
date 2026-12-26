@@ -8,3 +8,5 @@ Catatan keputusan otonom, kompromi teknis, dan fallback yang diambil selama peng
 4. **Adzan:** Tidak dibuat secara sintetis sesuai instruksi, karena tidak ada file rekaman adzan berlisensi bebas yang terverifikasi di repo aset.
 5. **Landmark Besar:** `monas` dan `volcano` hanya menggunakan `_lod2` dan diletakkan di luar batas peta 208 m sebagai latar horizon (tanpa dikecilkan).
 6. **Pengecualian Merek Nyata:** `kopi_tuku`, `fore_coffee`, `pondok_indah_mall`, semua aset berawalan `aeon_mall_bsd`, dan interior mal tidak diunduh atau digunakan.
+7. **Gedung Pusat Kota:** Folder `foresta_loft_1` dan `foresta_loft_5` tidak tersedia di salinan hasil sparse checkout sehingga Pusat Kota menggunakan `shophouse`, `minimarket`, `fuel_station`, `tower_fins`, dan `tower_ribbon`.
+8. **Skala Karakter & LOD:** Karakter berat (`villager_woman`, `balinese_woman`, `javanese_man`, `villager_man`) dimuat secara malas (*lazy load* per distrik) agar muatan awal (`loadCore`) tetap di bawah 12 MB (~9.0 MB).
